@@ -8,7 +8,6 @@
 #include "Player/GhostRecorderComponent.h"
 #include "Player/SkillComponent.h"
 #include "GameMode/EchoesGameMode.h"
-#include "Ghost/GhostCharacter/GhostCharacter.h"
 #include "Ghost/GhostEnemy/GhostEnemyComponent.h"
 #include "Ghost/GhostCharacter/GhostManagerComponent.h"
 #include "Ghost/Data/GhostTypes.h"
@@ -30,12 +29,9 @@ AActionCharacter::AActionCharacter(const FObjectInitializer& ObjectInitializer)
 		  ACharacter::CharacterMovementComponentName)),
 	  m_TimeToSprint(1.5f),
 	  m_CurrentRunTime(0.f),
-	  m_GhostSummonCost(30.f),
 	  m_MaxEnergy(100.f),
 	  m_EnergyGainPerHit(15.f),
 	  m_CurrentEnergy(0.f),
-	  m_iActiveGhostCount(0),
-	  m_iMaxGhostCount(5),
 	  m_LockOnCameraInterpSpeed(4.f),
 	  m_LockOnCameraOffsetY(60.f),
 	  m_LockOnPitchMin(-45.f),
@@ -138,6 +134,12 @@ void AActionCharacter::BeginPlay()
 		CombatComponent->OnHitEnemy.AddUObject(this, &AActionCharacter::OnHitEnemy);
 	}
 
+	//分身の攻撃でもエネルギーを得る
+	if (GhostManager)
+	{
+		GhostManager->OnGhostHitEnemy.AddUObject(this, &AActionCharacter::OnGhostHitEnemy);
+	}
+
 	DefaultSocketOffset = CameraBoom->SocketOffset;
 
 	//墓や街灯などにカメラが当たらないように、まわりの物を定期的に調べる
@@ -217,6 +219,8 @@ void AActionCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		EIC->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		EIC->BindAction(DodgeAction, ETriggerEvent::Started, this, &AActionCharacter::Dodge);
 		EIC->BindAction(SummonAction, ETriggerEvent::Started, this, &AActionCharacter::SummonGhost);
+		EIC->BindAction(SelectGhostLeftAction, ETriggerEvent::Started, this, &AActionCharacter::OnSelectGhostLeft);
+		EIC->BindAction(SelectGhostRightAction, ETriggerEvent::Started, this, &AActionCharacter::OnSelectGhostRight);
 		EIC->BindAction(HealAction, ETriggerEvent::Started, this, &AActionCharacter::Heal);
 
 		//スキル
@@ -413,11 +417,7 @@ void AActionCharacter::OnRespawn()
 	if (LockOnComponent && LockOnComponent->IsLockedOn()) LockOnComponent->ToggleLockOn();
 
 	//死んだ場所に残っている分身を消す
-	const TArray<TWeakObjectPtr<AGhostCharacter>> Ghosts = m_ActiveGhosts;
-	for (const TWeakObjectPtr<AGhostCharacter>& G : Ghosts)
-	{
-		if (G.IsValid()) G->Destroy();
-	}
+	if (GhostManager) GhostManager->DestroyAllGhosts();
 
 	//HP と回復回数を全快、しばらく無敵
 	SetHP(m_MaxHP);
@@ -792,77 +792,21 @@ void AActionCharacter::Landed(const FHitResult& Hit)
 // -----------------------------------------------------------------------
 // 分身の召喚
 // -----------------------------------------------------------------------
+//X：選んでいる種類を召喚する（出ていれば、2回押しで消す。判定と管理は GhostManagerComponent）
 void AActionCharacter::SummonGhost()
 {
-	//ストック不足チェック（召喚にはストック1本が必要）
-	if (GetEnergyStock() < 1)
-	{
-		if (m_bDebugLog) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red, TEXT("Not enough energy stock"));
-		return;
-	}
+	if (GhostManager) GhostManager->OnSummonPressed();
+}
 
-	//最大数チェック
-	if (m_ActiveGhosts.Num() >= m_iMaxGhostCount)
-	{
-		if (m_bDebugLog) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Orange, TEXT("MaxGhostCount!"));
-		return;
-	}
+//十字キー ←→：召喚する種類を左右に切り替える
+void AActionCharacter::OnSelectGhostLeft()
+{
+	if (GhostManager) GhostManager->CycleSelection(-1);
+}
 
-	if (!GhostRecorder || !GhostCharacterClass)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("ActionCharacter: Recorder or GhostClass is NULL"));
-		return;
-	}
-
-	//直近20秒の行動記録を取得
-	const TArray<FGhostActionData> Snapshot = GhostRecorder->GetSnapshot(20.f);
-	if (Snapshot.IsEmpty())
-	{
-		if (m_bDebugLog) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Yellow, TEXT("NO Data MoveMore"));
-		return;
-	}
-
-	//スポーン位置（プレイヤーの左横）
-	const FVector SpawnLoc = GetActorLocation() + GetActorRightVector() * -100.f;
-	const FRotator SpawnRot = GetActorRotation();
-
-	FActorSpawnParameters Params;
-	Params.Owner = this;
-	Params.SpawnCollisionHandlingOverride =
-		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-
-	AGhostCharacter* Ghost = GetWorld()->SpawnActor<AGhostCharacter>(
-		GhostCharacterClass, SpawnLoc, SpawnRot, Params);
-	if (!Ghost)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("ActionCharacter: SpawnActor failed"));
-		return;
-	}
-
-	//記録データを渡して行動開始
-	Ghost->InitializeGhost(Snapshot, GhostRecorder);
-
-	//分身が消えたらリストから外す
-	Ghost->OnDestroyed.AddDynamic(this, &AActionCharacter::OnGhostDestroyed);
-
-	//分身の攻撃でもエネルギーを得る
-	if (Ghost->CombatComponent)
-	{
-		Ghost->CombatComponent->OnHitEnemy.AddUObject(this, &AActionCharacter::OnGhostHitEnemy);
-	}
-
-	//分身の状態（消える直前など）の変化をUIに伝える
-	if (Ghost->EnemyComponent)
-	{
-		Ghost->EnemyComponent->OnStateChanged.AddDynamic(this, &AActionCharacter::OnGhostStateChanged);
-	}
-
-	//ストックを1本消費
-	SetEnergy(m_CurrentEnergy - m_EnergyPerStock);
-
-	m_ActiveGhosts.Add(Ghost);
-	m_iActiveGhostCount = m_ActiveGhosts.Num();
-	OnGhostsChanged.Broadcast();
+void AActionCharacter::OnSelectGhostRight()
+{
+	if (GhostManager) GhostManager->CycleSelection(+1);
 }
 
 void AActionCharacter::SetEnergy(float NewEnergy)
@@ -871,40 +815,11 @@ void AActionCharacter::SetEnergy(float NewEnergy)
 	OnEnergyChanged.Broadcast(m_CurrentEnergy, m_MaxEnergy);
 }
 
-void AActionCharacter::OnGhostStateChanged(EGhostLifecycleState NewState)
-{
-	OnGhostsChanged.Broadcast();
-}
-
-void AActionCharacter::GetGhostStates(TArray<EGhostLifecycleState>& OutStates) const
-{
-	OutStates.Reset();
-	for (const TWeakObjectPtr<AGhostCharacter>& G : m_ActiveGhosts)
-	{
-		if (const AGhostCharacter* Ghost = G.Get())
-		{
-			OutStates.Add(Ghost->EnemyComponent
-				              ? Ghost->EnemyComponent->GetLifecycleState()
-				              : EGhostLifecycleState::Friendly);
-		}
-	}
-}
-
 void AActionCharacter::OnGhostHitEnemy(float EnergyGain)
 {
 	//分身の攻撃にはジャスト回避の倍率をかけない（プレイヤー本人の攻撃だけ2倍）
 	m_LastCombatTime = GetWorld()->GetTimeSeconds();
 	SetEnergy(m_CurrentEnergy + EnergyGain * m_GhostEnergyRate);
-}
-
-void AActionCharacter::OnGhostDestroyed(AActor* DestroyedActor)
-{
-	m_ActiveGhosts.RemoveAll([DestroyedActor](const TWeakObjectPtr<AGhostCharacter>& G)
-	{
-		return !G.IsValid() || G.Get() == DestroyedActor;
-	});
-	m_iActiveGhostCount = m_ActiveGhosts.Num();
-	OnGhostsChanged.Broadcast();
 }
 
 void AActionCharacter::Heal()

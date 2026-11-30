@@ -1,8 +1,7 @@
-// GhostEnemyComponent.cpp
+﻿// GhostEnemyComponent.cpp
 
 #include "Ghost/GhostEnemy/GhostEnemyComponent.h"
 #include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostCharacter/GhostPlaybackComponent.h"
 
 UGhostEnemyComponent::UGhostEnemyComponent():
     m_LifetimeSeconds(30.f),
@@ -34,27 +33,40 @@ void UGhostEnemyComponent::TickComponent(
 
     if (!m_bTimerActive) return;
 
+    //寿命は時間で少しずつ減る
     m_ElapsedTime += DeltaTime;
+    CheckLifetime();
+}
 
-    if (CurrentState == EGhostLifecycleState::Friendly)
+void UGhostEnemyComponent::ReduceLife(float Seconds)
+{
+    if (!m_bTimerActive || Seconds <= 0.f) return;
+
+    m_ElapsedTime += Seconds;
+    CheckLifetime();
+}
+
+void UGhostEnemyComponent::CheckLifetime()
+{
+    //尽きた：敵化するか、消える
+    if (m_ElapsedTime >= m_LifetimeSeconds)
     {
-        if (m_ElapsedTime >= m_LifetimeSeconds - m_WarningThreshold)
-            SetState(EGhostLifecycleState::Warning);
-    }
-    else if (CurrentState == EGhostLifecycleState::Warning)
-    {
-        if (m_ElapsedTime >= m_LifetimeSeconds)
+        if (m_bCorruptOnExpire)
         {
-            if (m_bCorruptOnExpire)
-            {
-                SetState(EGhostLifecycleState::Corrupted);
-                Corrupt();
-            }
-            else
-            {
-                Vanish();
-            }
+            SetState(EGhostLifecycleState::Corrupted);
+            Corrupt();
         }
+        else
+        {
+            Vanish();
+        }
+        return;
+    }
+
+    //残りわずか：消える前の点滅（Warning）
+    if (CurrentState == EGhostLifecycleState::Friendly && GetRemainingTime() <= m_WarningThreshold)
+    {
+        SetState(EGhostLifecycleState::Warning);
     }
 }
 
@@ -78,14 +90,11 @@ void UGhostEnemyComponent::SetState(EGhostLifecycleState NewState)
 
 void UGhostEnemyComponent::Corrupt()
 {
-    AGhostCharacter* Ghost = Cast<AGhostCharacter>(GetOwner());
-    if (!Ghost) return;
-
-    if (Ghost->PlaybackComponent)
-        Ghost->PlaybackComponent->SetEnemyMode();
-
-    // SpawnAIFromControllerClass �� ActivateEnemyAI �ɓ���
-    Ghost->ActivateEnemyAI();
+    //見た目を敵の色にして、状態を Enemy にする
+    if (AGhostCharacter* Ghost = Cast<AGhostCharacter>(GetOwner()))
+    {
+        Ghost->OnCorrupted();
+    }
 
     SetState(EGhostLifecycleState::Enemy);
 
@@ -99,7 +108,7 @@ void UGhostEnemyComponent::Vanish()
     SetComponentTickEnabled(false);
     SetState(EGhostLifecycleState::Dead);
 
-    //TODO: ���ŃG�t�F�N�g�iWarning���ɓ_�ŁE�t�F�[�h������Ȃǁj
+    //TODO: 消滅エフェクト（Warning中に点滅・フェードさせるなど）
     if (AActor* Owner = GetOwner())
     {
         Owner->Destroy();

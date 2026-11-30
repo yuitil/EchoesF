@@ -26,9 +26,6 @@ enum class ESkillState : uint8
 	Ultimate     //最終奥義：発動中
 };
 
-//ため段階が変わったとき（UI用）
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnChargeLevelChanged, int32);
-
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class ECHO_API USkillComponent : public UActorComponent
 {
@@ -64,8 +61,6 @@ public:
 
 	//技でカメラを動かしている間 true（ロックオンのカメラ処理を止めるため）
 	bool IsCameraOverridden() const { return m_CamBlendAlpha > 0.f || m_CamBlendDir != 0; }
-
-	FOnChargeLevelChanged OnChargeLevelChanged;
 
 protected:
 	virtual void BeginPlay() override;
@@ -131,7 +126,6 @@ private:
 	float m_TargetPitch = 0.f;
 
 	// --- 最終奥義 ---
-	float m_ChargeTime = 0.f;
 	int32 m_ChargeLevel = 0;
 	float m_ChargeDrained = 0.f;                    //ため中に減らしたエネルギー
 	float m_PillarFallElapsed = -1.f;               //光の柱を放ってからの時間（-1 なら出ていない）
@@ -139,10 +133,10 @@ private:
 	int32 m_UltHitsLeft = 0;
 	FVector m_UltOrigin = FVector::ZeroVector;   //放った位置
 	FVector m_UltDir = FVector::ForwardVector;   //放った向き
-	TWeakObjectPtr<UNiagaraComponent> m_ChargeFX;   //剣にまとわせているエフェクト
+	TWeakObjectPtr<UNiagaraComponent> m_ChargeFX;   //ため中の光の柱
 
 	TWeakObjectPtr<UNiagaraComponent> m_ChargeGroundFX;  //ため中の足元のエフェクト
-	TWeakObjectPtr<UNiagaraComponent> m_BeamFX;          //剣から出る光の斬撃
+	TWeakObjectPtr<UNiagaraComponent> m_BeamFX;          //放ったあと倒している光の柱
 	FTimerHandle m_BeamTimer;
 
 	// --- 共通 ---

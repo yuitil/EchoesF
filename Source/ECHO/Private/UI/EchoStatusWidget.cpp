@@ -3,6 +3,7 @@
 #include "UI/EchoStatusWidget.h"
 #include "Player/ActionCharacter.h"
 #include "Player/SkillComponent.h"
+#include "Ghost/GhostCharacter/GhostManagerComponent.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/HorizontalBox.h"
@@ -99,7 +100,7 @@ void UEchoStatusWidget::NativeDestruct()
 	if (AActionCharacter* P = Player.Get())
 	{
 		P->OnEnergyChanged.Remove(m_EnergyHandle);
-		P->OnGhostsChanged.Remove(m_GhostsHandle);
+		if (UGhostManagerComponent* GM = P->GetGhostManager()) GM->OnSlotsChanged.Remove(m_GhostsHandle);
 		P->OnHPChanged.Remove(m_HPHandle);
 		P->OnHealCountChanged.Remove(m_HealCountHandle);
 	}
@@ -113,11 +114,12 @@ bool UEchoStatusWidget::TryBindPlayer()
 
 	Player = P;
 	m_EnergyHandle = P->OnEnergyChanged.AddUObject(this, &UEchoStatusWidget::HandleEnergyChanged);
-	m_GhostsHandle = P->OnGhostsChanged.AddUObject(this, &UEchoStatusWidget::HandleGhostsChanged);
+	UGhostManagerComponent* GM = P->GetGhostManager();
+	if (GM) m_GhostsHandle = GM->OnSlotsChanged.AddUObject(this, &UEchoStatusWidget::HandleGhostsChanged);
 	m_HPHandle = P->OnHPChanged.AddUObject(this, &UEchoStatusWidget::HandleHPChanged);
 	m_HealCountHandle = P->OnHealCountChanged.AddUObject(this, &UEchoStatusWidget::HandleHealCountChanged);
 
-	BuildCapsules(P->GetMaxGhostCount());
+	BuildCapsules(GM ? GM->GetSlotCount() : 0);
 
 	//初期表示
 	HandleEnergyChanged(P->GetCurrentEnergy(), P->GetMaxEnergy());
@@ -157,13 +159,6 @@ void UEchoStatusWidget::HandleEnergyChanged(float Current, float Max)
 	const int32 MaxStock = Player->GetMaxEnergyStock();
 	const int32 Stock = Player->GetEnergyStock();
 
-	//今の1本の溜まり具合（最大ストック時は満タンのまま止める）
-	float Ratio = 1.f;
-	if (Stock < MaxStock && PerStock > 0.f)
-	{
-		Ratio = FMath::Clamp((Current - Stock * PerStock) / PerStock, 0.f, 1.f);
-	}
-
 	//ゲージ全体に対する割合（実際の表示は、ため中の分も合わせて UpdateEnergyBar で行う）
 	m_EnergyTotalMax = PerStock * MaxStock;
 	m_EnergyTargetRatio = m_EnergyTotalMax > 0.f ? FMath::Clamp(Current / m_EnergyTotalMax, 0.f, 1.f) : 0.f;
@@ -196,10 +191,12 @@ void UEchoStatusWidget::HandleEnergyChanged(float Current, float Max)
 
 void UEchoStatusWidget::HandleGhostsChanged()
 {
-	if (!Player.IsValid()) return;
+	UGhostManagerComponent* GM = Player.IsValid() ? Player->GetGhostManager() : nullptr;
+	if (!GM) return;
 
-	//分身の状態を保存して、カプセルの見た目を更新（色の決め方は GetCapsuleTexture にまとめてある）
-	Player->GetGhostStates(m_CachedStates);
+	//枠ごとの分身の状態と、選んでいる枠を保存して、カプセルの見た目を更新
+	GM->GetSlotStates(m_CachedStates);
+	m_SelectedSlot = GM->GetSelectedIndex();
 	ApplyCapsuleTextures();
 }
 
@@ -236,6 +233,11 @@ void UEchoStatusWidget::ApplyCapsuleTextures()
 		{
 			CapsuleImages[i]->SetBrushFromTexture(Tex, false);
 		}
+
+		//選んでいる枠は大きく、ほかは少し薄く
+		const bool bSelected = (i == m_SelectedSlot);
+		CapsuleImages[i]->SetRenderScale(FVector2D(bSelected ? 1.2f : 1.f));
+		CapsuleImages[i]->SetRenderOpacity(bSelected ? 1.f : 0.6f);
 	}
 }
 

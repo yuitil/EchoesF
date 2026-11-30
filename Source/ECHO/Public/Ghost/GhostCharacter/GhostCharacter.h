@@ -1,108 +1,67 @@
-// GhostCharacter.h
-// •ªgƒLƒƒƒ‰ƒNƒ^[–{‘Ì
-// ‘Sƒtƒ@ƒCƒ‹‚Æ‚Ì®‡«‚ğæ‚Á‚½ÅI”Å
+ï»¿//GhostCharacter.h
+//åˆ†èº«ã‚­ãƒ£ãƒ©ã‚¯ã‚¿ãƒ¼æœ¬ä½“
+//è¡Œå‹•ã¯ AutonomousGhostAIControllerï¼ˆBTï¼‰ãŒè¡Œã„ã€å¯¿å‘½ã¨æ•µåŒ–ã¯ GhostEnemyComponent ãŒç®¡ç†ã™ã‚‹
+//ç¨®é¡ã”ã¨ã®å½¹å‰²ï¼ˆã‚¿ãƒ³ã‚¯ã®æŒ‘ç™ºãªã©ï¼‰ã¯ã€GhostRoleComponent ã®å­ã‚¯ãƒ©ã‚¹ã‚’ BP ã«ä»˜ã‘ã¦ä½œã‚‹
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "AbilitySystemInterface.h"
-#include "Abilities/GameplayAbility.h"
-#include "AIController.h"
 #include "Ghost/Data/GhostTypes.h"
 #include "GhostCharacter.generated.h"
 
-class UGhostPlaybackComponent;
 class UGhostEnemyComponent;
-class UGhostAbilitySystemComponent;
-class UGhostRecorderComponent;
 class UCombatComponent;
+class UMaterialInterface;
+class UStaticMeshComponent;
+class UGhostTypeData;
+class UBehaviorTree;
 
 UCLASS()
-class ECHO_API AGhostCharacter : public ACharacter, public IAbilitySystemInterface
+class ECHO_API AGhostCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
 public:
 	AGhostCharacter(const FObjectInitializer& ObjectInitializer);
 
-protected:
-	virtual void BeginPlay() override;
+	//å¬å–šç›´å¾Œã«å‘¼ã¶ï¼šç¨®é¡ã®è¨­å®šã¨è¡Œå‹•è¨˜éŒ²ã‚’æ¸¡ã—ã¦ã€ç™»å ´ã®è¡Œå‹•ãƒ»è‡ªå¾‹è¡Œå‹•ãƒ»å¯¿å‘½ã®ã‚«ã‚¦ãƒ³ãƒˆã‚’å§‹ã‚ã‚‹
+	void InitializeGhost(const TArray<FGhostActionData>& Snapshot, const UGhostTypeData* Type);
 
-public:
-	// -----------------------------------------------------------------------
-	// IAbilitySystemInterface
-	// -----------------------------------------------------------------------
-	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	//æ•µåŒ–ã—ãŸã¨ãï¼ˆGhostEnemyComponent ã‹ã‚‰å‘¼ã°ã‚Œã‚‹ï¼‰ï¼šè¦‹ãŸç›®ã‚’æ•µã®è‰²ã«å¤‰ãˆã‚‹
+	//â€» æ•µã¨ã—ã¦ã®å‹•ãï¼ˆAI ã®åˆ‡ã‚Šæ›¿ãˆï¼‰ã¯ã€æ•µåŒ–ã‚’å®Ÿè£…ã™ã‚‹ã¨ãã« BT ã§è¿½åŠ ã™ã‚‹
+	void OnCorrupted();
 
-	// -----------------------------------------------------------------------
-	// ‰Šú‰»i¢Š«Œã‚ÉŒÄ‚Î‚ê‚éj
-	// -----------------------------------------------------------------------
-	void InitializeGhost(
-		const TArray<FGhostActionData>& Snapshot,
-		UGhostRecorderComponent* Recorder);
+	//æ•µã®æ”»æ’ƒã‚’å—ã‘ãŸã¨ãï¼šãƒ€ãƒ¡ãƒ¼ã‚¸ã«å¿œã˜ã¦å¯¿å‘½ãŒç¸®ã‚€ï¼ˆç¸®ã¿æ–¹ã¯ç¨®é¡ã”ã¨ã«é•ã†ï¼‰
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
+		AController* EventInstigator, AActor* DamageCauser) override;
 
-	// -----------------------------------------------------------------------
-	// “G‰»ˆ—
-	// GhostEnemyComponent::Corrupt() ‚©‚çŒÄ‚Î‚ê‚é
-	// ‡@ ƒƒbƒVƒ…ƒ}ƒeƒŠƒAƒ‹‚ğ EnemyMaterial ‚É•ÏX
-	// ‡A GhostAIControllerClass ‚ğƒXƒ|[ƒ“‚µ‚Ä Possess
-	// -----------------------------------------------------------------------
-	void ActivateEnemyAI();
-
-	// -----------------------------------------------------------------------
-	// ƒRƒ“ƒ|[ƒlƒ“ƒgipublic ‚É‚µ‚Ä PlaybackComponent / CombatComponent ‚ğ
-	// GhostEnemyComponent / GhostPlaybackComponent ‚©‚çQÆ‚Å‚«‚é‚æ‚¤‚É‚·‚éj
-	// -----------------------------------------------------------------------
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost|Components")
-	UGhostPlaybackComponent* PlaybackComponent;
-
+	//æ”»æ’ƒï¼ˆãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã¨åŒã˜ã‚³ãƒ³ãƒãƒ¼ãƒãƒ³ãƒˆï¼‰
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost|Components")
 	UCombatComponent* CombatComponent;
 
+	//å¯¿å‘½ã¨çŠ¶æ…‹ï¼ˆFriendly â†’ Warning â†’ æ¶ˆæ»…ï¼æ•µåŒ–ï¼‰ã€‚æ•µå´ã®ã‚³ãƒ¼ãƒ‰ã‹ã‚‰ã‚‚å‚ç…§ã—ã¦ã„ã‚‹
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost|Components")
 	UGhostEnemyComponent* EnemyComponent;
 
-	// -----------------------------------------------------------------------
-	// GAS
-	// ¦ "AbilitySystemComponent" ‚Í IAbilitySystemInterface ‚Ìƒ}ƒNƒ“WŠJ‚Æ
-	//   Õ“Ë‚·‚é‚½‚ß GhostASC ‚Æ‚¢‚¤–¼‘O‚É‚µ‚Ä‚¢‚é
-	// -----------------------------------------------------------------------
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost|GAS")
-	UGhostAbilitySystemComponent* GhostASC;
-
-	// -----------------------------------------------------------------------
-	// BP İ’è
-	// -----------------------------------------------------------------------
-
-	/** UŒ‚ƒAƒrƒŠƒeƒBiBP_GhostCharacter ‚Ì Class Defaults ‚Åİ’èj */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ghost|GAS")
-	TSubclassOf<UGameplayAbility> AttackAbilityClass;
-
-	/** ‰ñ”ğƒAƒrƒŠƒeƒBiBP_GhostCharacter ‚Ì Class Defaults ‚Åİ’èj */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ghost|GAS")
-	TSubclassOf<UGameplayAbility> DodgeAbilityClass;
-
-	/** “G‰»‚ÉƒXƒ|[ƒ“‚·‚é AIController */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ghost|AI")
-	TSubclassOf<AAIController> GhostAIControllerClass;
-
-	/**
-	 * “G‰»‚ÉƒƒbƒVƒ…‚Ö“K—p‚·‚éƒ}ƒeƒŠƒAƒ‹iÔ‚¢”¼“§–¾‚ğ„§j
-	 * –¢İ’è‚Ìê‡‚ÍƒXƒLƒbƒviƒGƒ‰[‚É‚Í‚È‚ç‚È‚¢j
-	 */
+	//æ•µåŒ–ã—ãŸã¨ãã«ãƒ¡ãƒƒã‚·ãƒ¥ã¸é©ç”¨ã™ã‚‹ãƒãƒ†ãƒªã‚¢ãƒ«ï¼ˆæœªè¨­å®šãªã‚‰å¤‰ãˆãªã„ï¼‰
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ghost|Visual")
-	UMaterialInterface* EnemyMaterial;
+	UMaterialInterface* EnemyMaterial = nullptr;
 
 protected:
-
-	//è‚É‚½‚¹‚éŒ•‚ÌƒƒbƒVƒ…
+	//æ‰‹ã«æŒãŸã›ã‚‹å‰£ã®ãƒ¡ãƒƒã‚·ãƒ¥
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	UStaticMeshComponent* WeaponMesh;
 
 private:
-	/** GAS “ñd‰Šú‰»–h~ƒtƒ‰ƒO */
-	bool m_bGASInitialized;
+	//ãƒ€ãƒ¡ãƒ¼ã‚¸ 1 ã‚ãŸã‚Šç¸®ã‚€å¯¿å‘½ï¼ˆç§’ï¼‰ã€‚0 ãªã‚‰æ”»æ’ƒã‚’å—ã‘ã¦ã‚‚ç¸®ã¾ãªã„
+	float m_DamageToLife = 0.f;
 
-	void GrantDefaultAbilities();
+	//ç™»å ´ã®è¡Œå‹•ï¼ˆã‚¿ãƒ³ã‚¯ã®å«ã³ãªã©ï¼‰ãŒçµ‚ã‚ã£ã¦ã‹ã‚‰ BT ã‚’å§‹ã‚ã‚‹ãŸã‚ã«ã€ã„ã£ãŸã‚“è¦šãˆã¦ãŠã
+	TArray<FGhostActionData> m_PendingSnapshot;
+	TWeakObjectPtr<UBehaviorTree> m_PendingTree;
+	FTimerHandle m_StartAITimer;
+
+	//ç«‹ã¡å›ã‚Šã® BT ã‚’å§‹ã‚ã‚‹
+	void StartAI();
 };

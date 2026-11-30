@@ -1,13 +1,11 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
-#pragma once
+ï»¿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Ghost/Data/GhostTypes.h"
 #include "GhostEnemyComponent.generated.h"
 
-// ó‘Ô•Ï‰»’Ê’mƒfƒŠƒQ[ƒg
+//çŠ¶æ…‹å¤‰åŒ–é€šçŸ¥ãƒ‡ãƒªã‚²ãƒ¼ãƒˆ
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGhostStateChanged, EGhostLifecycleState, NewState);
 
 UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
@@ -25,47 +23,53 @@ public:
         FActorComponentTickFunction* ThisTickFunction) override;
 
     // -----------------------------------------------------------------------
-    // ŠO•” API
+    // å¤–éƒ¨ API
     // -----------------------------------------------------------------------
 
-    /** ¢Š«‚ÉŒÄ‚ñ‚Åƒ^ƒCƒ}[‚ğƒXƒ^[ƒg‚³‚¹‚é */
+    //å¬å–šæ™‚ã«å‘¼ã‚“ã§ã‚¿ã‚¤ãƒãƒ¼ã‚’ã‚¹ã‚¿ãƒ¼ãƒˆã•ã›ã‚‹
     void StartLifetimeTimer();
 
-    /** Œ»İ‚Ìó‘Ô‚ğ•Ô‚· */
+    //æ¶ˆãˆã‚‹ï¼ˆå¯¿å‘½ãŒæ¥ãŸã¨ãã€HP ãŒ 0 ã«ãªã£ãŸã¨ãï¼‰
+    void Vanish();
+
+    //å¯¿å‘½ã‚’ç¸®ã‚ã‚‹ï¼ˆæ”»æ’ƒã‚’å—ã‘ãŸã¨ãï¼‰ã€‚ç¸®ã‚“ã§å°½ããŸã‚‰ã€ãã®å ´ã§æ¶ˆãˆã‚‹
+    void ReduceLife(float Seconds);
+
+    //ç¾åœ¨ã®çŠ¶æ…‹ã‚’è¿”ã™
     UFUNCTION(BlueprintPure, Category = "Ghost|Enemy")
     EGhostLifecycleState GetLifecycleState() const { return CurrentState; }
 
-    /** c‚èŠÔi•bj‚ğ•Ô‚·iUI —pj */
+    //æ®‹ã‚Šæ™‚é–“ï¼ˆç§’ï¼‰ã‚’è¿”ã™ï¼ˆUI ç”¨ï¼‰
     UFUNCTION(BlueprintPure, Category = "Ghost|Enemy")
     float GetRemainingTime() const;
 
-    /** ³‹K‰»‚µ‚½c‚èŠÔi0?1j‚ğ•Ô‚·iUI ƒQ[ƒW—pj */
+    //æ­£è¦åŒ–ã—ãŸæ®‹ã‚Šæ™‚é–“ï¼ˆ0?1ï¼‰ã‚’è¿”ã™ï¼ˆUI ã‚²ãƒ¼ã‚¸ç”¨ï¼‰
     UFUNCTION(BlueprintPure, Category = "Ghost|Enemy")
     float GetRemainingTimeNormalized() const;
 
     // -----------------------------------------------------------------------
-    // ƒCƒxƒ“ƒg
+    // ã‚¤ãƒ™ãƒ³ãƒˆ
     // -----------------------------------------------------------------------
 
-    /** Friendly/Warning/Corrupted/Enemy/Dead ‚Ì‚¢‚¸‚ê‚©‚É•Ï‰»‚µ‚½‚Æ‚«”­‰Î */
+    //Friendly/Warning/Corrupted/Enemy/Dead ã®ã„ãšã‚Œã‹ã«å¤‰åŒ–ã—ãŸã¨ãç™ºç«
     UPROPERTY(BlueprintAssignable, Category = "Ghost|Enemy")
     FOnGhostStateChanged OnStateChanged;
 
     // -----------------------------------------------------------------------
-    // İ’è
+    // è¨­å®š
     // -----------------------------------------------------------------------
 
-    /** “G‰»‚Ü‚Å‚ÌŠÔi•bj */
+    //å¯¿å‘½ï¼ˆç§’ï¼‰ã€‚å¬å–šæ™‚ã«ã€ç¨®é¡ã®è¨­å®šãƒ‡ãƒ¼ã‚¿ï¼ˆm_Lifetimeï¼‰ã®å€¤ãŒå…¥ã‚‹
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ghost|Enemy",
         meta = (ClampMin = "5.0", ClampMax = "120.0"))
     float m_LifetimeSeconds;
 
-    /** Warning ‰‰o‚ğŠJn‚·‚éc‚è•b” */
+    //Warning æ¼”å‡ºã‚’é–‹å§‹ã™ã‚‹æ®‹ã‚Šç§’æ•°
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ghost|Enemy",
         meta = (ClampMin = "1.0", ClampMax = "10.0"))
     float m_WarningThreshold;
 
-    //õ–½‚ª—ˆ‚½‚É true=“G‰»‚·‚é / false=Á–Å‚·‚é
+    //å¯¿å‘½ãŒæ¥ãŸæ™‚ã« true=æ•µåŒ–ã™ã‚‹ / false=æ¶ˆæ»…ã™ã‚‹
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ghost|Enemy")
     bool m_bCorruptOnExpire = false;
 
@@ -75,11 +79,12 @@ private:
     float m_ElapsedTime;
     bool  m_bTimerActive;
 
-    /** ó‘Ô‚ğ•ÏX‚µ‚ÄƒfƒŠƒQ[ƒg‚ğ”­‰Î‚·‚é */
+    //çŠ¶æ…‹ã‚’å¤‰æ›´ã—ã¦ãƒ‡ãƒªã‚²ãƒ¼ãƒˆã‚’ç™ºç«ã™ã‚‹
     void SetState(EGhostLifecycleState NewState);
 
-    /** “G‰»ˆ—‚ÌÀsiAIController ƒXƒ|[ƒ“Eƒ`[ƒ€•ÏXj */
+    //æ•µåŒ–å‡¦ç†ï¼ˆè¦‹ãŸç›®ã‚’æ•µã®è‰²ã«ã—ã¦ã€çŠ¶æ…‹ã‚’ Enemy ã«ã™ã‚‹ï¼‰
     void Corrupt();
 
-    void Vanish();
+    //å¯¿å‘½ã®æ®‹ã‚Šã‚’è¦‹ã¦ã€Warning ã«ã™ã‚‹ãƒ»æ¶ˆã™
+    void CheckLifetime();
 };

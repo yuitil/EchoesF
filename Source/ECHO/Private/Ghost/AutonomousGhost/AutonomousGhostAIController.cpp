@@ -1,28 +1,13 @@
 //AutonomousGhostAIController.cpp
 
 #include "Ghost/AutonomousGhost/AutonomousGhostAIController.h"
-#include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostCharacter/GhostPlaybackComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
+#include "Engine/Engine.h"
 
-void AAutonomousGhostAIController::OnPossess(APawn* InPawn)
+void AAutonomousGhostAIController::StartBehavior(UBehaviorTree* TypeTree, const TArray<FGhostActionData>& Snapshot)
 {
-	Super::OnPossess(InPawn);
-
-	//この分身はBTで自律行動するので、記録再生コンポーネントは止めておく
-	if (AGhostCharacter* Ghost = Cast<AGhostCharacter>(InPawn))
-	{
-		if (Ghost->PlaybackComponent)
-		{
-			Ghost->PlaybackComponent->SetComponentTickEnabled(false);
-		}
-	}
-	//BTの起動は StartFromSnapshot で行う（この時点ではまだ記録データを受け取っていないため）
-}
-
-void AAutonomousGhostAIController::StartFromSnapshot(const TArray<FGhostActionData>& Snapshot)
-{
-	if (UBehaviorTree* Tree = SelectTree(Snapshot))
+	UBehaviorTree* Tree = TypeTree ? TypeTree : SelectTree(Snapshot);
+	if (Tree)
 	{
 		RunBehaviorTree(Tree);
 	}

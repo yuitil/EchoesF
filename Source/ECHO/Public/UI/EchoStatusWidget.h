@@ -74,6 +74,7 @@ private:
 
 	TArray<EGhostLifecycleState> m_CachedStates;   //各カプセルに対応する分身の状態
 	bool m_bBlinkOn = true;                        //点滅の今の状態
+	int32 m_SelectedSlot = 0;                      //召喚する種類として選んでいる枠
 
 	void ApplyCapsuleTextures();
 	UTexture2D* GetCapsuleTexture(int32 Index) const;

@@ -8,8 +8,6 @@
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
 #include "Player/LockOnComponent.h"
-#include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Player/GhostRecorderComponent.h"
 #include "Combat/EBDefenseFeedback.h"
 #include "ActionCharacter.generated.h"
 
@@ -17,6 +15,7 @@ class UCombatComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UGhostManagerComponent;
+class UGhostRecorderComponent;
 class UBatManagerComponent;
 class USkillComponent;
 class UJustDodgeComponent;
@@ -24,8 +23,6 @@ class UCameraShakeBase;
 
 //エネルギーが変わったとき（現在値, 最大値）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEnergyChanged, float, float);
-//分身の数・状態が変わったとき
-DECLARE_MULTICAST_DELEGATE(FOnGhostsChanged);
 //UI用（現在HP, 最大HP）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnHPChanged, float, float);
 //UI用（残り回数, 最大回数）
@@ -81,6 +78,12 @@ protected:
 	//召喚アクション
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	class UInputAction* SummonAction;
+
+	//召喚する分身の種類を選ぶ（十字キー ←→）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	class UInputAction* SelectGhostLeftAction;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	class UInputAction* SelectGhostRightAction;
 
 	//ゲージ技（数字＝消費するゲージの本数）
 	//SkillMappingContext は R1 を押している間だけ有効になる入力
@@ -323,11 +326,13 @@ public:
 	// -----------------------------------------------------------------------
 	// 分身システム
 	// -----------------------------------------------------------------------
+	//X：選んでいる種類の分身を召喚する
 	UFUNCTION(BlueprintCallable, Category = "Ghost")
 	void SummonGhost();
 
-	UFUNCTION()
-	void OnGhostDestroyed(AActor* DestroyedActor);
+	//十字キー ←→：召喚する分身の種類を左右に切り替える
+	void OnSelectGhostLeft();
+	void OnSelectGhostRight();
 
 	//エネルギー（UI 表示用に public）
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost")
@@ -335,14 +340,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ghost")
 	float m_MaxEnergy;
-
-	//現在召喚中の分身数（UI 表示用）
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ghost")
-	int32 m_iActiveGhostCount;
-
-	//分身の最大召喚数
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ghost")
-	int32 m_iMaxGhostCount;
 
 private:
 	//敵に攻撃がヒットした際に通知を受け取り、エネルギーをチャージする
@@ -352,22 +349,13 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Ghost")
 	UGhostRecorderComponent* GhostRecorder;
 
-	//分身の召喚・管理コンポーネント（TrySummon 経由で利用可能）
+	//分身の召喚・管理コンポーネント
 	UPROPERTY(VisibleAnywhere, Category = "Ghost")
 	UGhostManagerComponent* GhostManager;
-
-	//召喚コスト
-	UPROPERTY(EditAnywhere, Category = "Ghost")
-	float m_GhostSummonCost;
 
 	//ヒット時のエネルギー増加量
 	UPROPERTY(EditAnywhere, Category = "Ghost")
 	float m_EnergyGainPerHit;
-
-	// スポーンする GhostCharacter クラス（BP で BP_GhostCharacter を設定）
-	UPROPERTY(EditAnywhere, BlueprintReadWrite,
-		meta = (AllowPrivateAccess = "true"), Category = "Ghost")
-	TSubclassOf<AGhostCharacter> GhostCharacterClass;
 
 	//分身の攻撃で得られるエネルギーの倍率（1.0でプレイヤーと同じ）
 	UPROPERTY(EditAnywhere, Category = "Ghost")
@@ -475,13 +463,11 @@ public:
 	// UI 用
 	// -----------------------------------------------------------------------
 	FOnEnergyChanged OnEnergyChanged;
-	FOnGhostsChanged OnGhostsChanged;
 
 	float GetCurrentEnergy() const { return m_CurrentEnergy; }
 	float GetMaxEnergy() const { return m_MaxEnergy; }
 	float GetEnergyPerStock() const { return m_EnergyPerStock; }
 	int32 GetMaxEnergyStock() const { return m_iMaxEnergyStock; }
-	int32 GetMaxGhostCount() const { return m_iMaxGhostCount; }
 
 	//今のストック数（ゲージが何本溜まっているか）
 	int32 GetEnergyStock() const
@@ -491,8 +477,8 @@ public:
 			: 0;
 	}
 
-	//召喚中の分身の状態を、召喚した順に返す
-	void GetGhostStates(TArray<EGhostLifecycleState>& OutStates) const;
+	//分身の召喚・管理（UI が分身の状態を読むのに使う）
+	UGhostManagerComponent* GetGhostManager() const { return GhostManager; }
 
 private:
 	//ゲージ1本分のエネルギー量
@@ -507,18 +493,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Ghost", meta = (ClampMin = "0"))
 	int32 m_iStartEnergyStock = 1;
 
-	//召喚中の分身の一覧（UIでカプセルの色を決めるのに使う）
-	TArray<TWeakObjectPtr<AGhostCharacter>> m_ActiveGhosts;
-
 	//エネルギーを変更する窓口（変更したら必ずUIに通知する）
 	void SetEnergy(float NewEnergy);
 
 	//エネルギーを開始時の本数に戻す（開始時と復帰時）
 	void ResetEnergy();
-
-	//分身の状態が変わったとき（消える直前など）
-	UFUNCTION()
-	void OnGhostStateChanged(EGhostLifecycleState NewState);
 
 	// -----------------------------------------------------------------------
 	// ジャンプ挙動のカスタマイズ（長押し制御など）

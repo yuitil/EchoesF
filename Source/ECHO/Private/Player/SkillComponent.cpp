@@ -662,7 +662,6 @@ bool USkillComponent::StartCharge()
 	}
 
 	BeginSkill(ESkillState::Charging);
-	m_ChargeTime = 0.f;
 	m_ChargeLevel = 0;
 	m_ChargeDrained = 0.f;
 	SetMoveSpeedRate(SkillData->Ultimate.m_ChargeMoveSpeedRate);
@@ -691,7 +690,6 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	const FUltimateData& U = SkillData->Ultimate;
 	const AActionCharacter* Owner = GetOwnerCharacter();
 	const float PerStock = Owner->GetEnergyPerStock();
-	m_ChargeTime += DeltaTime;
 
 	//ゲージは一定の速さで減っていく（1本ぶん減るのに m_ChargeStepTime 秒）
 	//減らせる上限は「今のゲージで払える一番上の段階」の本数ぶん
@@ -711,7 +709,6 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		m_ChargeLevel = NewLevel;
 		UpdateChargeEffect();
-		OnChargeLevelChanged.Broadcast(m_ChargeLevel);
 		if (m_bDebugDraw) GEngine->AddOnScreenDebugMessage(-1, 1.f, FColor::Cyan,
 			FString::Printf(TEXT("Charge Lv %d"), m_ChargeLevel));
 	}

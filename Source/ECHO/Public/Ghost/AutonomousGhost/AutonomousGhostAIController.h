@@ -15,11 +15,10 @@ class ECHO_API AAutonomousGhostAIController : public AAIController
 	GENERATED_BODY()
 
 public:
-	//召喚時に呼ばれる：プレイヤーの行動記録からタイプを決めてBTを起動する
-	void StartFromSnapshot(const TArray<FGhostActionData>& Snapshot);
+	//召喚時に呼ばれる：種類ごとの BT があればそれを、なければ行動記録の傾向から選んで起動する
+	void StartBehavior(UBehaviorTree* TypeTree, const TArray<FGhostActionData>& Snapshot);
 
 protected:
-	virtual void OnPossess(APawn* InPawn) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Ghost|AI")
 	UBehaviorTree* AttackerTree;

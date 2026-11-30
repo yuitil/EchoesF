@@ -1,174 +1,120 @@
-// GhostCharacter.cpp
+ï»¿//GhostCharacter.cpp
 
 #include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostCharacter/GhostPlaybackComponent.h"
 #include "Ghost/GhostEnemy/GhostEnemyComponent.h"
-#include "Ghost/AbilitySystem/GhostAbilitySystemComponent.h"
 #include "Ghost/AutonomousGhost/AutonomousGhostAIController.h"
-#include "Player/GhostRecorderComponent.h"
+#include "Ghost/Data/GhostTypeData.h"
+#include "Ghost/Role/GhostRoleComponent.h"
+#include "BehaviorTree/BehaviorTree.h"
 #include "Player/ActionMovementComponent.h"
 #include "Player/CombatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "AIController.h"
+#include "Engine/DamageEvents.h"
+#include "TimerManager.h"
 
 AGhostCharacter::AGhostCharacter(const FObjectInitializer& ObjectInitializer)
-    : Super(ObjectInitializer.SetDefaultSubobjectClass<UActionMovementComponent>(
-        ACharacter::CharacterMovementComponentName)),
-    m_bGASInitialized(false)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UActionMovementComponent>(
+		ACharacter::CharacterMovementComponentName))
 {
-    // -----------------------------------------------------------------------
-    // GAS
-    // -----------------------------------------------------------------------
-    GhostASC = CreateDefaultSubobject<UGhostAbilitySystemComponent>(TEXT("GhostASC"));
-    GhostASC->SetIsReplicated(false);
+	//â€» ã‚µãƒ–ã‚ªãƒ–ã‚¸ã‚§ã‚¯ãƒˆåï¼ˆ"CombatComponent_New" ãªã©ï¼‰ã¯ã€BP ã«å…¥ã£ã¦ã„ã‚‹è¨­å®šå€¤ã‚’æ®‹ã™ãŸã‚å¤‰ãˆãªã„
+	CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent_New"));
+	EnemyComponent = CreateDefaultSubobject<UGhostEnemyComponent>(TEXT("EnemyComponent"));
 
-    // -----------------------------------------------------------------------
-    // ƒRƒ“ƒ|[ƒlƒ“ƒg
-    // -----------------------------------------------------------------------
-    PlaybackComponent = CreateDefaultSubobject<UGhostPlaybackComponent>(TEXT("PlaybackComponent"));
-    CombatComponent = CreateDefaultSubobject<UCombatComponent>(TEXT("CombatComponent_New"));
-    EnemyComponent = CreateDefaultSubobject<UGhostEnemyComponent>(TEXT("EnemyComponent"));
+	//ç§»å‹•æ–¹å‘ã«è‡ªå‹•ã§å‘ãï¼ˆãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã¨åŒã˜è¨­å®šï¼‰
+	if (UCharacterMovementComponent* CMC = GetCharacterMovement())
+	{
+		CMC->bOrientRotationToMovement = true;
+		CMC->RotationRate = FRotator(0.f, 1000.f, 0.f);
+	}
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationRoll = false;
 
-    // -----------------------------------------------------------------------
-    // CharacterMovement İ’è
-    // AddMovementInput ‚ªŒø‚­‚½‚ß‚ÉƒvƒŒƒCƒ„[‚Æ“¯‚¶İ’è‚É‚·‚é
-    // -----------------------------------------------------------------------
-    if (UCharacterMovementComponent* CMC = GetCharacterMovement())
-    {
-        // ˆÚ“®•ûŒü‚É©“®‚ÅŒü‚­i‚±‚ê‚ª‚È‚¢‚Æ Ghost ‚ª³–Ê‚ğŒü‚¢‚½‚Ü‚Ü‰¡ˆÚ“®‚·‚éj
-        CMC->bOrientRotationToMovement = true;
-        CMC->RotationRate = FRotator(0.f, 1000.f, 0.f);
-    }
+	//ã‚¹ãƒãƒ¼ãƒ³ã—ãŸã‚‰è‡ªå¾‹è¡Œå‹•ã® AI ãŒæ†‘ä¾ã™ã‚‹ï¼ˆBP ã§ã¯ BP_AutonomousGhostAIController ã‚’æŒ‡å®šï¼‰
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAutonomousGhostAIController::StaticClass();
 
-    // ƒRƒ“ƒgƒ[ƒ‰[‰ñ“]‚ÅƒLƒƒƒ‰‚ª‰ñ‚ç‚È‚¢‚æ‚¤‚É
-    bUseControllerRotationYaw = false;
-    bUseControllerRotationPitch = false;
-    bUseControllerRotationRoll = false;
-
-    // EnemyMaterial ‚Í BP ‚Åİ’è‚·‚é‚½‚ß null ‰Šú‰»
-    EnemyMaterial = nullptr;
-
-    AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
-    AIControllerClass = AAIController::StaticClass();
-
-    //Œ•‚ğ‰Eè‚Ìƒ\ƒPƒbƒg‚É•t‚¯‚é
-    WeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMesh"));
-    WeaponMesh->SetupAttachment(GetMesh(), TEXT("WeaponSocket"));
-    WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	//å‰£ã‚’å³æ‰‹ã®ã‚½ã‚±ãƒƒãƒˆã«ä»˜ã‘ã‚‹
+	WeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMesh"));
+	WeaponMesh->SetupAttachment(GetMesh(), TEXT("WeaponSocket"));
+	WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
-void AGhostCharacter::BeginPlay()
+void AGhostCharacter::InitializeGhost(const TArray<FGhostActionData>& Snapshot, const UGhostTypeData* Type)
 {
-    Super::BeginPlay();
+	//ç¨®é¡ã”ã¨ã®è¨­å®šï¼ˆå¯¿å‘½ãƒ»æ”»æ’ƒã‚’å—ã‘ãŸã¨ãã®ç¸®ã¿æ–¹ï¼‰
+	if (Type)
+	{
+		m_DamageToLife = Type->m_DamageToLife;
+		if (EnemyComponent)
+		{
+			EnemyComponent->m_LifetimeSeconds = Type->m_Lifetime;
+		}
+	}
 
-    // GAS ‰Šú‰»i“ñdŒÄ‚Ño‚µ–h~j
-    if (!m_bGASInitialized && GhostASC)
-    {
-        GhostASC->InitAbilityActorInfo(this, this);
-        GrantDefaultAbilities();
-        m_bGASInitialized = true;
-    }
+	//å¯¿å‘½ã®ã‚«ã‚¦ãƒ³ãƒˆã‚’å§‹ã‚ã‚‹
+	if (EnemyComponent)
+	{
+		EnemyComponent->StartLifetimeTimer();
+	}
+
+	//ç«‹ã¡å›ã‚Šã® BT ã¯ã€ç™»å ´ã®è¡Œå‹•ï¼ˆã‚¿ãƒ³ã‚¯ã®å«ã³ãªã©ï¼‰ãŒçµ‚ã‚ã£ã¦ã‹ã‚‰å§‹ã‚ã‚‹
+	m_PendingSnapshot = Snapshot;
+	m_PendingTree = Type ? Type->BehaviorTree.Get() : nullptr;
+
+	float EntranceTime = 0.f;
+	if (UGhostRoleComponent* RoleComp = FindComponentByClass<UGhostRoleComponent>())
+	{
+		EntranceTime = RoleComp->OnSummoned();
+	}
+
+	if (EntranceTime > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(m_StartAITimer, this, &AGhostCharacter::StartAI, EntranceTime, false);
+	}
+	else
+	{
+		StartAI();
+	}
 }
 
-// -----------------------------------------------------------------------
-// IAbilitySystemInterface
-// -----------------------------------------------------------------------
-UAbilitySystemComponent* AGhostCharacter::GetAbilitySystemComponent() const
+void AGhostCharacter::StartAI()
 {
-    return GhostASC;
+	//ç¨®é¡ã”ã¨ã® BT ãŒã‚ã‚Œã°ãã‚Œã€ãªã‘ã‚Œã°è¡Œå‹•è¨˜éŒ²ã®å‚¾å‘ã‹ã‚‰é¸ã¶
+	if (AAutonomousGhostAIController* AI = Cast<AAutonomousGhostAIController>(GetController()))
+	{
+		AI->StartBehavior(m_PendingTree.Get(), m_PendingSnapshot);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[GhostCharacter] AI Controller ãŒ AutonomousGhostAIController ã§ã¯ã‚ã‚Šã¾ã›ã‚“"));
+	}
+	m_PendingSnapshot.Empty();
 }
 
-// -----------------------------------------------------------------------
-// GrantDefaultAbilities
-// -----------------------------------------------------------------------
-void AGhostCharacter::GrantDefaultAbilities()
+void AGhostCharacter::OnCorrupted()
 {
-    if (!GhostASC) return;
-    if (AttackAbilityClass) GhostASC->GiveAbilityIfNotExists(AttackAbilityClass);
-    if (DodgeAbilityClass)  GhostASC->GiveAbilityIfNotExists(DodgeAbilityClass);
+	//å…¨ãƒãƒ†ãƒªã‚¢ãƒ«ã‚’æ•µã®è‰²ã«å·®ã—æ›¿ãˆã‚‹
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!EnemyMaterial || !MeshComp) return;
+
+	for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
+	{
+		MeshComp->SetMaterial(i, EnemyMaterial);
+	}
 }
 
-// -----------------------------------------------------------------------
-// InitializeGhost
-// GhostManagerComponent or ActionCharacter ‚©‚ç¢Š«Œã‚ÉŒÄ‚Î‚ê‚é
-// -----------------------------------------------------------------------
-void AGhostCharacter::InitializeGhost(
-    const TArray<FGhostActionData>& Snapshot,
-    UGhostRecorderComponent* Recorder)
+float AGhostCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
+	AController* EventInstigator, AActor* DamageCauser)
 {
-    // SpawnActor ’¼ŒãEBeginPlay ‚æ‚è‘O‚ÉŒÄ‚Î‚ê‚éê‡‚ÌˆÀ‘S‘Îô
-    if (!m_bGASInitialized && GhostASC)
-    {
-        GhostASC->InitAbilityActorInfo(this, this);
-        GrantDefaultAbilities();
-        m_bGASInitialized = true;
-    }
+	//ç¸®ã¾ãªã„ç¨®é¡ã¯ã€æ”»æ’ƒã‚’å—ã‘ã¦ã‚‚ä½•ã‚‚èµ·ããªã„
+	if (m_DamageToLife <= 0.f || !EnemyComponent) return 0.f;
 
-    if (AAutonomousGhostAIController* AutoAI = Cast<AAutonomousGhostAIController>(GetController()))
-    {
-        //©—¥Œ^F‹L˜^ƒf[ƒ^‚©‚çƒ^ƒCƒv‚ğŒˆ‚ß‚ÄBT‚ğ‹N“®
-        AutoAI->StartFromSnapshot(Snapshot);
-    }
-    else if (PlaybackComponent)
-    {
-        //Ä¶Œ^F‹L˜^‚ğ‚»‚Ì‚Ü‚ÜÄ¶
-        PlaybackComponent->Initialize(Snapshot, Recorder);
-    }
+	const float Actual = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
 
-    if (EnemyComponent)
-    {
-        EnemyComponent->StartLifetimeTimer();
-    }
-}
-
-// -----------------------------------------------------------------------
-// ActivateEnemyAI
-// GhostEnemyComponent::Corrupt() ‚©‚çŒÄ‚Î‚ê‚é
-// ‡@ ƒƒbƒVƒ…ƒ}ƒeƒŠƒAƒ‹‚ğ“GF‚É•ÏX
-// ‡A AIController ‚ğƒXƒ|[ƒ“‚µ‚Ä Possess
-// -----------------------------------------------------------------------
-void AGhostCharacter::ActivateEnemyAI()
-{
-    // ‡@ ƒ}ƒeƒŠƒAƒ‹•ÏXiBP ‚Å EnemyMaterial ‚ªİ’è‚³‚ê‚Ä‚¢‚ê‚Î‘SƒXƒƒbƒg‚É“K—pj
-    if (EnemyMaterial && GetMesh())
-    {
-        const int32 NumMaterials = GetMesh()->GetNumMaterials();
-        for (int32 i = 0; i < NumMaterials; i++)
-        {
-            GetMesh()->SetMaterial(i, EnemyMaterial);
-        }
-   /*     UE_LOG(LogTemp, Log, TEXT("[GhostCharacter] ƒ}ƒeƒŠƒAƒ‹‚ğ“GF‚É•ÏX‚µ‚Ü‚µ‚½B"));*/
-    }
-    else
-    {
-       /* UE_LOG(LogTemp, Log,
-            TEXT("[GhostCharacter] EnemyMaterial –¢İ’èBBP_GhostCharacter ‚Ì Ghost|Visual ‚Åİ’è‚µ‚Ä‚­‚¾‚³‚¢B"));*/
-    }
-
-    // ‡A AIController ƒXƒ|[ƒ“
-    if (!GhostAIControllerClass)
-    {
-   /*     UE_LOG(LogTemp, Warning,
-            TEXT("[GhostCharacter] GhostAIControllerClass –¢İ’èB“G‰»Œã‚É“®‚«‚Ü‚¹‚ñB"));*/
-        return;
-    }
-
-    if (Controller)
-    {
-        Controller->UnPossess();
-    }
-
-    FActorSpawnParameters Params;
-    Params.SpawnCollisionHandlingOverride =
-        ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-    AAIController* NewAI = GetWorld()->SpawnActor<AAIController>(
-        GhostAIControllerClass, GetActorTransform(), Params);
-
-    if (NewAI)
-    {
-        NewAI->Possess(this);
-        UE_LOG(LogTemp, Log, TEXT("[GhostCharacter] “G‰»Š®—¹ : AIController ‚ğƒAƒ^ƒbƒ`‚µ‚Ü‚µ‚½B"));
-    }
+	//ãƒ€ãƒ¡ãƒ¼ã‚¸ã¶ã‚“å¯¿å‘½ã‚’ç¸®ã‚ã‚‹ï¼ˆå°½ããŸã‚‰ãã®å ´ã§æ¶ˆãˆã‚‹ï¼‰
+	EnemyComponent->ReduceLife(Actual * m_DamageToLife);
+	return Actual;
 }

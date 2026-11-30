@@ -1,9 +1,9 @@
-#pragma once
+ï»¿#pragma once
 
 #include "CoreMinimal.h"
 #include "GhostTypes.generated.h"
 
-//‹L˜^‘ÎÛ‚Ìs“®Ží•Ê
+//è¨˜éŒ²å¯¾è±¡ã®è¡Œå‹•ç¨®åˆ¥
 UENUM(BlueprintType)
 enum class EGhostActionType : uint8
 {
@@ -14,60 +14,46 @@ enum class EGhostActionType : uint8
     Land    UMETA(DisplayName = "Land"),
 };
 
-//GhostPlaybackComponent ‚ÌÄ¶ƒ‚[ƒh
-UENUM(BlueprintType)
-enum class EGhostPlaybackMode : uint8
-{
-    /** ¢Š«’¼ŒãF‰ß‹Ž10•b‚Ì‹L˜^‚ðÄ¶ */
-    RecordedPlayback UMETA(DisplayName = "Recorded Playback"),
-
-    /** ‹L˜^Ä¶I—¹ŒãFƒvƒŒƒCƒ„[s“®‚ð2•b’x‰„‚Åƒ~ƒ‰[ */
-    DelayedMirror    UMETA(DisplayName = "Delayed Mirror"),
-
-    /** “G‰»ŒãFAI‚É§Œä‚ðˆÚ÷iÄ¶’âŽ~j */
-    EnemyMode        UMETA(DisplayName = "Enemy Mode"),
-};
-
-//•ªg‚Ì¶‘¶Eó‘Ô‘JˆÚ
+//åˆ†èº«ã®ç”Ÿå­˜ãƒ»çŠ¶æ…‹é·ç§»
 UENUM(BlueprintType)
 enum class EGhostLifecycleState : uint8
 {
-    Friendly  UMETA(DisplayName = "Friendly"),   //–¡•û‚Æ‚µ‚Äí“¬Žx‰‡
-    Warning   UMETA(DisplayName = "Warning"),    //“G‰»3•b‘OB‰‰oŠJŽn
-    Corrupted UMETA(DisplayName = "Corrupted"),  //“G‰»Š®—¹BAI‚ÉØ‚è‘Ö‚¦’†
-    Enemy     UMETA(DisplayName = "Enemy"),      //Š®‘S“G‰»BƒvƒŒƒCƒ„[‚ð‘_‚¤
-    Dead      UMETA(DisplayName = "Dead"),       //Œ‚”jÏ‚Ý
+    Friendly  UMETA(DisplayName = "Friendly"),   //å‘³æ–¹ã¨ã—ã¦æˆ¦é—˜æ”¯æ´
+    Warning   UMETA(DisplayName = "Warning"),    //æ•µåŒ–3ç§’å‰ã€‚æ¼”å‡ºé–‹å§‹
+    Corrupted UMETA(DisplayName = "Corrupted"),  //æ•µåŒ–å®Œäº†ã€‚AIã«åˆ‡ã‚Šæ›¿ãˆä¸­
+    Enemy     UMETA(DisplayName = "Enemy"),      //å®Œå…¨æ•µåŒ–ã€‚ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã‚’ç‹™ã†
+    Dead      UMETA(DisplayName = "Dead"),       //æ’ƒç ´æ¸ˆã¿
 };
 
-//1ƒAƒNƒVƒ‡ƒ“‚Ì‹L˜^ƒf[ƒ^
+//1ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ã®è¨˜éŒ²ãƒ‡ãƒ¼ã‚¿
 USTRUCT(BlueprintType)
 struct FGhostActionData
 {
     GENERATED_BODY()
 
-    /** s“®‚ÌŽí—Þ */
+    /** è¡Œå‹•ã®ç¨®é¡ž */
     UPROPERTY(BlueprintReadWrite)
     EGhostActionType Type = EGhostActionType::Move;
 
-    /** ‹L˜^Žž‚Ìƒ[ƒ‹ƒhÀ•W */
+    /** è¨˜éŒ²æ™‚ã®ãƒ¯ãƒ¼ãƒ«ãƒ‰åº§æ¨™ */
     UPROPERTY(BlueprintReadWrite)
     FVector Location = FVector::ZeroVector;
 
-    /** “ü—Í•ûŒüi³‹K‰»Ï‚ÝjBMove/DodgeŽž‚ÉŽg—p */
+    /** å…¥åŠ›æ–¹å‘ï¼ˆæ­£è¦åŒ–æ¸ˆã¿ï¼‰ã€‚Move/Dodgeæ™‚ã«ä½¿ç”¨ */
     UPROPERTY(BlueprintReadWrite)
     FVector Direction = FVector::ZeroVector;
 
-    /** ‹L˜^Žž‚Ìƒ[ƒ‹ƒh‰ñ“] */
+    /** è¨˜éŒ²æ™‚ã®ãƒ¯ãƒ¼ãƒ«ãƒ‰å›žè»¢ */
     UPROPERTY(BlueprintReadWrite)
     FRotator Rotation = FRotator::ZeroRotator;
 
-    /** ‹L˜^ŽžiGetWorld()->GetTimeSeconds()j */
+    /** è¨˜éŒ²æ™‚åˆ»ï¼ˆGetWorld()->GetTimeSeconds()ï¼‰ */
     UPROPERTY(BlueprintReadWrite)
     float m_Timestamp = 0.f;
 
     /**
-     * ƒAƒjƒ[ƒVƒ‡ƒ“Ž¯•Êƒ^ƒOi«—ˆŠg’£—pj
-     * AttackŽí•Êi’Êí/ƒRƒ“ƒ{2’i–Ú“™j‚ð‹æ•Ê‚·‚éÛ‚ÉŽg—p—\’è
+     * ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³è­˜åˆ¥ã‚¿ã‚°ï¼ˆå°†æ¥æ‹¡å¼µç”¨ï¼‰
+     * Attackç¨®åˆ¥ï¼ˆé€šå¸¸/ã‚³ãƒ³ãƒœ2æ®µç›®ç­‰ï¼‰ã‚’åŒºåˆ¥ã™ã‚‹éš›ã«ä½¿ç”¨äºˆå®š
      */
     UPROPERTY(BlueprintReadWrite)
     FName AnimationTag = NAME_None;
