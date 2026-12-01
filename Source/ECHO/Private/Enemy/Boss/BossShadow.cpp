@@ -18,7 +18,6 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Components/CapsuleComponent.h"
 #include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostEnemy/GhostEnemyComponent.h"
 #include "EngineUtils.h"
 
 //オーラの素材や位置はBPから設定する。
@@ -178,18 +177,13 @@ AActor* ABossShadow::FindClone() const
 {
 	AActor* target = nullptr;
 	float best = FMath::Square(m_cloneRange);
+	const auto* boss = Cast<ABossEnemyCharacter>(GetOwner());
 	for (TActorIterator<AGhostCharacter> it(GetWorld()); it; ++it)
 	{
 		auto* ghost = *it;
-		if (!ghost->EnemyComponent || ghost->IsHidden() || !ghost->CanBeDamaged()) { continue; }
-		const auto state = ghost->EnemyComponent->GetLifecycleState();
-		if (state != EGhostLifecycleState::Friendly && state != EGhostLifecycleState::Warning)
-		{
-			continue;
-		}
+		if (!UEnemyTargeting::IsAvailableClone(ghost)) { continue; }
 
 		//もう一体の影が受け持つ分身は選ばない。
-		const auto* boss = Cast<ABossEnemyCharacter>(GetOwner());
 		bool taken = false;
 		if (boss && boss->m_summon)
 		{
@@ -274,8 +268,9 @@ void ABossShadow::Tick(float _delta)
 	if (HasAuthority() && !m_fading)
 	{
 		AActor* target = m_targeting->SelectTarget();
+		const bool taunted = m_targeting->GetTauntTarget() != nullptr;
 		const double now = GetWorld()->GetTimeSeconds();
-		if (!Cast<AGhostCharacter>(target) && (!target || now >= m_nextSearch))
+		if (!taunted && !Cast<AGhostCharacter>(target) && (!target || now >= m_nextSearch))
 		{
 			m_nextSearch = now + FMath::Max(.05f, m_searchDelay);
 			if (auto* clone = FindClone())
@@ -307,9 +302,11 @@ void ABossShadow::Tick(float _delta)
 			if (!RequestAction(m_strikeId)) { RequestAction(); }
 		}
 	}
-	if (HasAuthority() && !m_fading && (m_age >= m_life || !m_targeting->SelectTarget()))
+	if (HasAuthority() && !m_fading)
 	{
-		FadeOut();
+		//挑発を受けた影は、担当の分身が消えても挑発が続く間は残る。
+		const bool hasTarget = m_targeting->GetTauntTarget() || m_targeting->SelectTarget();
+		if (m_age >= m_life || !hasTarget) { FadeOut(); }
 	}
 	if (m_fading)
 	{

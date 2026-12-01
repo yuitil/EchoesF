@@ -1,9 +1,7 @@
 ﻿#include "Enemy/Boss/BossShadowSummon.h"
 #include "Enemy/Boss/BossShadow.h"
+#include "Enemy/AI/EnemyTargeting.h"
 #include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostEnemy/GhostEnemyComponent.h"
-#include "NavigationSystem.h"
-#include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "Enemy/Combat/Defense.h"
@@ -15,39 +13,29 @@ namespace BossShadowTuning
 	constexpr float checkDelay = .5f;
 	//生成する床を探す横幅。
 	constexpr float floorWidth = 100.f;
-	//床との接触で生成に失敗しないための余白。
-	constexpr float floorGap = 3.f;
+}
 
-	//左右がふさがっていても、周りの安全な床を探す。
-	bool FindFloor(ABossEnemyCharacter& _boss, const ABossShadow& _shade, float _range, FVector& _place)
+//正面を基準に、BPで決めた順番で影の置き場所を探す。
+bool UBossShadowSummon::FindSpawnFloor(const ABossEnemyCharacter& _boss, const ABossShadow& _shade, FVector& _spot) const
+{
+	const FVector from = _boss.GetNavAgentLocation();
+	const FVector forward = _boss.GetActorForwardVector();
+	const float width = BossShadowTuning::floorWidth;
+	for (const float angle : m_spawnAngles)
 	{
-		auto* world = _boss.GetWorld();
-		auto* nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(world);
-		if (!nav) { return false; }
+		const FVector direction = forward.RotateAngleAxis(angle, FVector::UpVector);
+		const FVector point = from + direction * m_spawnRange;
+		if (FindLanding(_shade, point, width, &_boss, _spot)) { return true; }
+	}
+	return false;
+}
 
-		const auto* body = _shade.GetCapsuleComponent();
-		const float height = body->GetScaledCapsuleHalfHeight();
-		const FVector extent(floorWidth, floorWidth, height + floorWidth);
-		FCollisionQueryParams query(SCENE_QUERY_STAT(ShadowSpawn), false, &_boss);
-
-		for (const float angle : { 90.f, -90.f, 135.f, -135.f, 45.f, -45.f, 180.f, 0.f })
-		{
-			const FVector direction = _boss.GetActorForwardVector().RotateAngleAxis(angle, FVector::UpVector);
-			const FVector point = _boss.GetNavAgentLocation() + direction * _range;
-			FNavLocation floor;
-			if (!nav->ProjectPointToNavigation(point, floor, extent)) { continue; }
-
-			const FVector up = FVector::UpVector * height;
-			FHitResult hit;
-			if (!world->LineTraceSingleByChannel(hit, floor.Location + up, floor.Location - up, ECC_WorldStatic, query)) { continue; }
-			if (!_shade.GetCharacterMovement()->IsWalkable(hit)) { continue; }
-
-			_place = hit.ImpactPoint + FVector::UpVector * (height + floorGap);
-			const auto shape = body->GetCollisionShape();
-			const auto profile = body->GetCollisionProfileName();
-			if (!world->OverlapBlockingTestByProfile(_place, FQuat::Identity, profile, shape, query)) { return true; }
-		}
-		return false;
+//本体が戦闘できない時は、二体とも同じ方法で消す。
+void UBossShadowSummon::FadeShadows()
+{
+	for (auto* shadow : { m_shadow.Get(), m_secondShadow.Get() })
+	{
+		if (IsValid(shadow)) { shadow->FadeOut(); }
 	}
 }
 
@@ -67,10 +55,7 @@ void UBossShadowSummon::Reset()
 	m_echoSerial = INDEX_NONE;
 	m_echoAction = NAME_None;
 	m_echoTime = m_nextEcho = 0.;
-	for (auto* shadow : { m_shadow.Get(), m_secondShadow.Get() })
-	{
-		if (IsValid(shadow)) { shadow->FadeOut(); }
-	}
+	FadeShadows();
 	m_restEnd = m_rescueEnd = m_nextSwap = m_blockedSince = m_relayEnd = 0.;
 	m_lastPlace = FVector::ZeroVector;
 	m_changeMove.Reset();
@@ -162,10 +147,7 @@ void UBossShadowSummon::TickComponent(float _delta, ELevelTick _type, FActorComp
 	if (!boss->IsCombatActive())
 	{
 		m_spawnState = TEXT("NotInCombat");
-		for (auto* shadow : { m_shadow.Get(), m_secondShadow.Get() })
-		{
-			if (IsValid(shadow)) { shadow->FadeOut(); }
-		}
+		FadeShadows();
 		return;
 	}
 	const double now = GetWorld()->GetTimeSeconds();
@@ -179,19 +161,15 @@ void UBossShadowSummon::TickComponent(float _delta, ELevelTick _type, FActorComp
 
 	//味方として活動中の分身から、担当が重ならない相手を探す。
 	AActor* target = nullptr;
-	float best = FMath::Square(m_range);
+	const float rangeSquared = FMath::Square(m_range);
+	float best = rangeSquared;
 	m_cloneCount = 0;
 	for (TActorIterator<AGhostCharacter> it(GetWorld()); it; ++it)
 	{
 		auto* ghost = *it;
-		if (!ghost->EnemyComponent || ghost->IsHidden() || !ghost->CanBeDamaged()) { continue; }
-		const auto state = ghost->EnemyComponent->GetLifecycleState();
-		if (state != EGhostLifecycleState::Friendly && state != EGhostLifecycleState::Warning)
-		{
-			continue;
-		}
+		if (!UEnemyTargeting::IsAvailableClone(ghost)) { continue; }
 		const float distance = FVector::DistSquared2D(boss->GetActorLocation(), ghost->GetActorLocation());
-		if (distance <= FMath::Square(m_range)) { ++m_cloneCount; }
+		if (distance <= rangeSquared) { ++m_cloneCount; }
 		if (m_shadow.IsValid() && m_shadow->m_combatTarget == ghost) { continue; }
 		if (distance < best)
 		{
@@ -254,7 +232,7 @@ void UBossShadowSummon::TickComponent(float _delta, ELevelTick _type, FActorComp
 	//壁や床に埋まる場所には生成しない。
 	const auto* defaults = m_shadowClass->GetDefaultObject<ABossShadow>();
 	FVector location;
-	if (!BossShadowTuning::FindFloor(*boss, *defaults, m_spawnRange, location)) { m_spawnState = TEXT("NoSafeFloor"); return; }
+	if (!FindSpawnFloor(*boss, *defaults, location)) { m_spawnState = TEXT("NoSafeFloor"); return; }
 	const FTransform pose((target->GetActorLocation() - location).Rotation(), location);
 	auto* shadow = GetWorld()->SpawnActorDeferred<ABossShadow>(m_shadowClass, pose, boss, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding);
 	if (!shadow)

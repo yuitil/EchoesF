@@ -1,5 +1,6 @@
 ﻿#include "Enemy/Combat/EnemyHitEffect.h"
 #include "Enemy/Audio/EnemyAudio.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -125,9 +126,19 @@ void UEnemyHitEffect::ShowHit_Implementation(FVector _point, FVector _normal, bo
 }
 
 //相手に近い剣の位置を使う。剣がなければ体の接触位置を使う。
-void UEnemyHitEffect::PlayClash(AActor* _attacker)
+void UEnemyHitEffect::PlayClash(AActor* _attacker, const UStaticMeshComponent* _shield)
 {
 	if (!GetOwner()->HasAuthority() || !IsValid(_attacker)) { return; }
+	if (_shield)
+	{
+		//剣先が取れる時は盾に近い刃の位置を使う。
+		const FVector from = _attacker->GetActorLocation();
+		const FVector center = _shield->Bounds.Origin;
+		FVector near = FMath::ClosestPointOnSegment(center, from, GetOwner()->GetActorLocation());
+		FindBladePoint(_attacker, center, near);
+		PlayShield(*_shield, near, from);
+		return;
+	}
 
 	FVector point, normal;
 	if (!EstimateContact(_attacker, point, normal)) { return; }
@@ -136,6 +147,45 @@ void UEnemyHitEffect::PlayClash(AActor* _attacker)
 	const FVector contact = point;
 	FindBladePoint(GetOwner(), contact, point);
 	ShowClash(point, normal);
+}
+
+//攻撃側に向いた盾の面へ命中位置を合わせる。
+void UEnemyHitEffect::PlayShield(const UStaticMeshComponent& _shield, const FVector& _near, const FVector& _from)
+{
+	if (!GetOwner()->HasAuthority()) { return; }
+	FVector min, max;
+	_shield.GetLocalBounds(min, max);
+	const FTransform& transform = _shield.GetComponentTransform();
+	const FVector local = transform.InverseTransformPosition(_near);
+	const bool front = transform.InverseTransformPosition(_from).X >= (min.X + max.X) * .5f;
+	const FVector side(front ? 1.f : -1.f, 0.f, 0.f);
+	const FVector point(front ? max.X : min.X, FMath::Clamp(local.Y, min.Y, max.Y), FMath::Clamp(local.Z, min.Z, max.Z));
+	ShowShield(transform.TransformPosition(point), transform.TransformVectorNoScale(side));
+}
+
+//盾の受け止めに合わせて火花と音を出す。
+void UEnemyHitEffect::ShowShield_Implementation(FVector _point, FVector _normal)
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+
+	//盾のローカル座標に記録し、手を動かしても波紋を貼り付ける。
+	if (!m_rippleShieldTag.IsNone())
+	{
+		if (auto* shield = GetOwner()->FindComponentByTag<UStaticMeshComponent>(m_rippleShieldTag))
+		{
+			const FVector local = shield->GetComponentTransform().InverseTransformPosition(_point);
+			shield->SetVectorParameterValueOnMaterials(TEXT("ImpactCenter"), local);
+			shield->SetScalarParameterValueOnMaterials(TEXT("ImpactStart"), GetWorld()->GetTimeSeconds());
+		}
+	}
+	if (!m_shieldEffect) { ShowClash_Implementation(_point, _normal); return; }
+	if (auto* audio = GetOwner()->FindComponentByClass<UEnemyAudio>())
+	{
+		audio->Emit_Implementation(EEnemySound::Armor, _point, 1.f);
+	}
+	const FVector point = _point + _normal * m_offset;
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, m_shieldEffect, point, _normal.Rotation(), m_shieldScale,
+		true, true, ENCPoolMethod::AutoRelease);
 }
 
 //体の命中とは別の火花を出す。

@@ -37,13 +37,16 @@ bool UEnemyTraversal::TryTraverse(AActor* target)
 	const float distance = FVector::Dist2D(start, target->GetActorLocation());
 	if (toward.IsNearlyZero() || distance < enemy->GetMeleeDistance()) { return false; }
 
-	//正面の弧が通らない時は、相手に近づける左右の方向も調べる。
-	for (float angle : { 0.f, -m_sideAngle, m_sideAngle })
+	//正面に段差がある時だけ、左右も調べる。
+	bool needsJump = false;
+	if (TryDirection(*enemy, *target, toward, distance, needsJump)) { return true; }
+	if (!needsJump || m_sideAngle == 0.f) { return false; }
+
+	//左右の角度は段差移動コンポーネントのBP設定を使う。
+	for (const float offset : {-m_sideAngle, m_sideAngle})
 	{
-		const FVector direction = toward.RotateAngleAxis(angle, FVector::UpVector);
-		bool needsJump = false;
+		const FVector direction = toward.RotateAngleAxis(offset, FVector::UpVector);
 		if (TryDirection(*enemy, *target, direction, distance, needsJump)) { return true; }
-		if (angle == 0.f && !needsJump) { return false; }
 	}
 	return false;
 }

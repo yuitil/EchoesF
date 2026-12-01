@@ -1,6 +1,7 @@
 #include "Enemy/Animation/BossAnimation.h"
 #include "Enemy/Core/EnemyCharacterBase.h"
 #include "Enemy/Combat/Combat.h"
+#include "Enemy/Boss/BossEnemyCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -60,7 +61,16 @@ void UBossCombatWindow::NotifyBegin(USkeletalMeshComponent* _mesh, UAnimSequence
 		enemy->m_combat->m_bInvulnerable = true;
 	}
 
-	if (m_window == EBossWindow::Guard) { enemy->m_combat->m_bGuarding = true; }
+	if (m_window == EBossWindow::Guard)
+	{
+		enemy->m_combat->m_bGuarding = true;
+		auto* boss = Cast<ABossEnemyCharacter>(enemy);
+		const auto* action = enemy->GetActiveAction();
+		if (boss && action && boss->m_shieldMove == action->m_actionId)
+		{
+			boss->m_tacticShield->SetVisibility(true);
+		}
+	}
 }
 
 //通知の区間を出た時の処理を行う。
@@ -79,7 +89,11 @@ void UBossCombatWindow::NotifyEnd(USkeletalMeshComponent* _mesh, UAnimSequenceBa
 		enemy->m_combat->m_bInvulnerable = false;
 	}
 
-	if (m_window == EBossWindow::Guard) { enemy->m_combat->m_bGuarding = false; }
+	if (m_window == EBossWindow::Guard)
+	{
+		enemy->m_combat->m_bGuarding = false;
+		if (auto* boss = Cast<ABossEnemyCharacter>(enemy)) { boss->m_tacticShield->SetVisibility(false); }
+	}
 }
 
 //アニメーションの指定位置で処理を呼ぶ。

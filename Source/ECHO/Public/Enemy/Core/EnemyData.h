@@ -464,6 +464,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy | GuardBreak", meta = (DisplayName = "HeavyHitToBreak", ClampMin = "1"))
     int32 m_heavyHitsCount = 2;
 
+    //体勢を保っている間に受ける強攻撃のダメージ倍率。
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy | GuardBreak", meta = (ClampMin = "0", ClampMax = "1"))
+    float m_heavyArmorScale = 1.f;
+
     //強攻撃を連続として扱う時間。
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy | GuardBreak", meta = (DisplayName = "HeavyChainTimeout", ClampMin = "0.1"))
     float m_heavyTimeout = 3.0f;

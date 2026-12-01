@@ -1,8 +1,11 @@
 ﻿#include "Enemy/Combat/Defense.h"
 #include "Enemy/Core/EnemyCharacterBase.h"
 #include "Enemy/Combat/Combat.h"
+#include "Enemy/Boss/BossEnemyCharacter.h"
+#include "Enemy/Minion/MinionEnemyCharacter.h"
 #include "Combat/EBDefenseFeedback.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
@@ -36,6 +39,8 @@ bool UDefense::PassesChance(float _roll, float _chance)
 //防御の反応中で次の行動を待つ必要があるか返す。
 bool UDefense::IsBusy() const
 {
+	const auto* minion = Cast<AMinionEnemyCharacter>(GetOwner());
+	if (minion && minion->IsShieldBusy()) { return true; }
 	return m_bGuardBroken || (GetWorld() && GetWorld()->GetTimeSeconds() < m_guardPose) || (GetWorld() && GetWorld()->GetTimeSeconds() < m_busyUntilTime);
 }
 
@@ -80,6 +85,9 @@ bool UDefense::IsThreat_Implementation(AActor* _target) const
 //相手の攻撃に備えてガードするか調べる。
 bool UDefense::ShouldStartGuard() const
 {
+	//盾役の構えは、相手の連撃に合わせて盾役自身が管理する。
+	const auto* minion = Cast<AMinionEnemyCharacter>(GetOwner());
+	if (minion && minion->UsesShieldStance()) { return false; }
 
 	//ガード後には、攻撃や退避を選ぶ時間を作る。
 	if (GetWorld() && GetWorld()->GetTimeSeconds() < m_guardReady) { return false; }
@@ -131,6 +139,22 @@ EDefenseResult UDefense::ResolveHit(AActor* _attacker, bool _unblockable, bool _
 
 	//BPから設定した敵のデータ。
 	const UEnemyData* data = enemy->m_definition;
+
+	//盾を振り直さず、構えたまま一撃ずつ受け止める。
+	auto* minion = Cast<AMinionEnemyCharacter>(enemy);
+	if (minion && minion->UsesShieldStance())
+	{
+		if (!minion->IsShieldRaised()) { return EDefenseResult::None; }
+		minion->KeepShield();
+		return EDefenseResult::Guard;
+	}
+
+	//影の盾を構えている間は受け止め、進行中の反撃モーションを切らない。
+	const auto* boss = Cast<ABossEnemyCharacter>(enemy);
+	if (boss && boss->m_tacticShield->IsVisible() && enemy->m_combat->m_bGuarding)
+	{
+		return EDefenseResult::Guard;
+	}
 
 	//通常ガードで防げる状態か。
 	const double time = GetWorld()->GetTimeSeconds();
@@ -389,9 +413,10 @@ void UDefense::ReactToDefendedAttack(EDefenseResult _result)
 
 	if (_result == EDefenseResult::Deflect || _result == EDefenseResult::Parry)
 	{
-		BeginReaction(enemy->m_definition->m_staggerMontage,
-			_result == EDefenseResult::Deflect ? enemy->m_definition->m_deflectedStun
-			: enemy->m_definition->m_parriedStun);
+		//弾かれた時と受け流された時で、ひるむ時間を変える。
+		const auto* data = enemy->m_definition.Get();
+		const float stun = _result == EDefenseResult::Deflect ? data->m_deflectedStun : data->m_parriedStun;
+		BeginReaction(data->m_staggerMontage, stun);
 		enemy->ShowGuardBreak();
 	}
 }

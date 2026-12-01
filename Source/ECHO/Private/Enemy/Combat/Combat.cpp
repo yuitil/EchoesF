@@ -18,6 +18,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Player/CombatComponent.h"
 #include "Enemy/AI/EnemyTargeting.h"
+#include "Enemy/Minion/MinionEnemyCharacter.h"
+#include "Enemy/Boss/BossEnemyCharacter.h"
+#include "Components/StaticMeshComponent.h"
 
 //判定に使う幅や待ち時間。
 namespace CombatTuning
@@ -50,6 +53,8 @@ void UCombat::BeginPlay()
 	{
 		m_leftWeapon = GetOwner()->FindComponentByTag<UMeshComponent>(m_leftWeaponTag);
 	}
+	const auto* boss = Cast<ABossEnemyCharacter>(GetOwner());
+	if (boss && !boss->m_arrowAction.IsNone()) { UpdateLeftBlade(false); }
 }
 
 //攻撃前にも剣の接続を確かめる。
@@ -200,7 +205,11 @@ void UCombat::BeginHitWindow(float _damageScale, FName _bone, FVector _tip, bool
 
 	//左右の武器を、一振りごとの通知で切り替える。
 	auto& hand = m_hands[_leftBlade];
-	if (_leftBlade) { UpdateLeftBlade(true); }
+	if (_leftBlade)
+	{
+		UpdateLeftBlade(true);
+		if (!HasTwoSwords()) { return; }
+	}
 	hand.m_hitBone = _bone;
 	hand.m_tipOffset = _tip;
 	hand.m_hitScale = FMath::Max(0.0f, _damageScale);
@@ -260,6 +269,9 @@ UAnimMontage* UCombat::GetBladeChange(bool _dual) const
 //抜刀・納刀のタイミングで、BPに置いた左の刀を表示する。
 void UCombat::UpdateLeftBlade(bool _show)
 {
+	//モンタージュ側から表示を求められても、一刀の区間では左刀を出さない。
+	const auto* boss = Cast<ABossEnemyCharacter>(GetOwner());
+	if (_show && boss && !boss->CanUseTwoSwords()) { return; }
 	//抜刀する時に、BPで作られた現在の左刀を取り直す。
 	if (_show && !m_leftWeaponTag.IsNone())
 	{
@@ -300,6 +312,27 @@ bool UCombat::ReadPoints(bool left, FVector& _base, FVector& _tip) const
 	const auto* action = enemy ? enemy->GetActiveAction() : nullptr;
 	if (!enemy || !action) { return false; }
 
+	//ボスが影の盾で押し返す時は、刀とは別に盾の位置から調べる。
+	const auto* boss = Cast<ABossEnemyCharacter>(enemy);
+	if (boss && boss->m_shieldMove == action->m_actionId && boss->m_tacticShield->IsVisible())
+	{
+		_base = boss->m_tacticShield->Bounds.Origin;
+		_tip = _base + boss->GetActorForwardVector() * boss->GetMeleeDistance();
+		return true;
+	}
+
+	//盾の体当たりは、刀のソケットではなく装備している盾から取る。
+	const auto* minion = Cast<AMinionEnemyCharacter>(enemy);
+	if (minion && minion->m_role == EMinionRole::Shield && minion->m_shieldAttack == action->m_actionId)
+	{
+		const auto* shield = minion->GetGuardShield();
+		if (!shield) { return false; }
+
+		_base = shield->Bounds.Origin;
+		_tip = _base + enemy->GetActorForwardVector() * minion->m_shieldReach;
+		return true;
+	}
+
 	//剣を使う時の初期値。素手や左手の攻撃なら、対応する部品に切り替える。
 	FName base = m_baseSocket;
 	FName tip = m_tipSocket;
@@ -315,8 +348,7 @@ bool UCombat::ReadPoints(bool left, FVector& _base, FVector& _tip) const
 		base = action->m_hitBase;
 		tip = action->m_hitTip;
 	}
-	else if (m_useWeapon) { mesh = m_weapon.Get(); }
-	if (left) { mesh = m_leftWeapon.Get(); }
+	else if (left || m_useWeapon) { mesh = left ? m_leftWeapon.Get() : m_weapon.Get(); }
 	if (!IsValid(mesh) || mesh->GetOwner() != enemy) { return false; }
 	if (!mesh->DoesSocketExist(base) || !mesh->DoesSocketExist(tip)) { return false; }
 

@@ -131,6 +131,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow", meta = (ClampMin = "100"))
     float m_spawnRange = 250.f;
 
+    //本体の正面を0度として、通常召喚で順番に試す角度。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Placement", meta = (DisplayName = "Spawn Angles (Degrees)"))
+    TArray<float> m_spawnAngles = {90.f, -90.f, 135.f, -135.f, 45.f, -45.f, 180.f, 0.f};
+
+    //相手の方向を0度として、交代用の影を出す候補角度。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Placement", meta = (DisplayName = "Escape Angles (Degrees)"))
+    TArray<float> m_escapeAngles = {90.f, -90.f, 135.f, -135.f, 180.f, 45.f, -45.f, 0.f};
+
+    //退避する時は、候補全体をこの角度だけ回す。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Placement", meta = (Units = "deg"))
+    float m_escapeTurn = 90.f;
+
     //影の活動時間の最小値。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow", meta = (ClampMin = "1"))
     float m_lifeMin = 30.f;
@@ -202,6 +214,18 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type _reason) override;
 
 private:
+
+    //歩ける床と体が入る空間を同じ条件で調べる。
+    bool FindLanding(const ACharacter& _body, const FVector& _near, float _width, const AActor* _other, FVector& _spot) const;
+
+    //本体の周りで通常召喚できる場所を探す。
+    bool FindSpawnFloor(const ABossEnemyCharacter& _boss, const ABossShadow& _shade, FVector& _spot) const;
+
+    //交代後に影が戻れる場所を探す。
+    bool FindReturn(ABossEnemyCharacter& _boss, ABossShadow& _shadow, const FVector& _arrival, FVector& _spot) const;
+
+    //現在出ている影をフェードアウトする。
+    void FadeShadows();
 
     //追撃のきっかけにした影。
     TWeakObjectPtr<ABossShadow> m_echoShadow;

@@ -63,6 +63,15 @@ namespace BossPeformActionTuning
 
 namespace
 {
+	//盾役には間合いを広げるための退避をさせない。
+	bool NeedsRetreat(AEnemyCharacterBase& _enemy, float _distance)
+	{
+		const auto* minion = Cast<AMinionEnemyCharacter>(&_enemy);
+		if (minion && minion->m_role == EMinionRole::Shield) { return false; }
+		if (minion && _enemy.CanRushAttack(_distance)) { return false; }
+		return _distance < _enemy.GetMeleeDistance() - BossPeformActionTuning::closeMargin;
+	}
+
 	//後ろに退避できる場所があるか調べる。
 	bool HasRetreatSpace(AEnemyCharacterBase* enemy)
 	{
@@ -181,8 +190,7 @@ bool UBossPeformAction::StartAttack(UBehaviorTreeComponent& _ownerComp)
 			return false;
 		}
 		//雑魚敵は攻撃が届くなら、退避を繰り返さず攻撃へ進む。
-		const bool canStrike = enemy->IsA<AMinionEnemyCharacter>() && enemy->CanRushAttack(distance);
-		const bool tooClose = !canStrike && distance < enemy->GetMeleeDistance() - BossPeformActionTuning::closeMargin;
+		const bool tooClose = NeedsRetreat(*enemy, distance);
 		if (tooClose && !enemy->GetCharacterMovement()->IsFalling() && enemy->GetReadyAction(m_retreatAction))
 		{
 			return false;
@@ -429,8 +437,7 @@ EBTNodeResult::Type UBossPeformAction::ExecuteTask(UBehaviorTreeComponent& _owne
 	const float distance = FVector::Dist2D(enemy->GetActorLocation(), enemy->m_combatTarget->GetActorLocation());
 
 	//雑魚敵は攻撃が届くなら、退避を繰り返さず攻撃へ進む。
-	const bool canStrike = enemy->IsA<AMinionEnemyCharacter>() && enemy->CanRushAttack(distance);
-	const bool tooClose = !canStrike && distance < enemy->GetMeleeDistance() - BossPeformActionTuning::closeMargin;
+	const bool tooClose = NeedsRetreat(*enemy, distance);
 	if (tooClose && enemy->GetCharacterMovement()->IsMovingOnGround() && (enemy->GetReadyAction(m_retreatAction) || HasRetreatSpace(enemy)))
 	{
 		if (!m_retreatAction.IsNone() && enemy->RequestAction(m_retreatAction))

@@ -69,6 +69,9 @@ public:
     //相手の攻撃や移動を観察する。
     virtual void ObserveTarget(AActor* _target) {}
 
+    //構えている盾があれば命中演出に使う。
+    virtual const class UStaticMeshComponent* GetGuardShield() const { return nullptr; }
+
     //状況に合わせて次のコンボを選ぶ。
     static FName SelectComboBranch(const FEnemyActionData& _action, bool _hit, bool _blocked);
 
@@ -320,6 +323,9 @@ protected:
     //状況に合わせて攻撃の選びやすさを返す。
     virtual float GetActionWeightMultiplier(const FEnemyActionData& _action) const { return 1.0f; }
 
+    //相手に合わせて必殺技の出やすさを変える。
+    virtual float GetSpecialAttackChanceScale() const { return 1.f; }
+
     //ガードした時も攻撃してきた相手を知らせる。
     virtual void OnAttackReceived(AActor* _attacker) {}
 
@@ -334,6 +340,9 @@ protected:
 
     //攻撃終了後の次の行動を準備する。
     virtual void OnAttackFinished() {}
+
+    //ジャスト回避された結果を敵の判断へ渡す。
+    virtual void OnPerfectDodge(AActor* _target) {}
 
     //体力の変化を受けて死亡などを確認する。
     void HealthChanged(const FOnAttributeChangeData& _data);
@@ -366,11 +375,15 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Enemy|Movement")
     bool m_findRetreatAngle = false;
 
+    //真後ろが塞がった時に試す角度。上から順に調べる。
+    UPROPERTY(EditDefaultsOnly, Category = "Enemy|Movement", meta = (DisplayName = "Retreat Angles (Degrees)"))
+    TArray<float> m_retreatAngles = {-45.f, 45.f, -67.5f, 67.5f};
+
     //攻撃を使う条件がそろっているか調べる。
     bool CanUseAction(int32 _actionIndex, float _distance = -1.0f) const;
 
     //次のコンボの設定を探す。
-    int32 FindComboAction(FName _actionId) const;
+    int32 FindComboAction(FName _actionId, bool _allowGuard = false) const;
 
 protected:
     //変更前の移動速度。

@@ -1,5 +1,6 @@
 ﻿#include "Enemy/Minion/MinionCombatDirector.h"
 #include "Enemy/Minion/MinionFormation.h"
+#include "Enemy/Minion/MinionEnemyCharacter.h"
 #include "Enemy/Core/EnemyCharacterBase.h"
 #include "Enemy/Combat/Defense.h"
 #include "AIController.h"
@@ -7,6 +8,20 @@
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "Engine/World.h"
+
+//隊列にいる盾役に、攻撃が届く線を調べてもらう。
+bool UMinionCombatDirector::TryCover(AActor* _attacker, const AEnemyCharacterBase& _ally, bool _heavy)
+{
+	if (!IsValid(_attacker) || !_ally.IsA<AMinionEnemyCharacter>()) { return false; }
+	for (const auto& item : m_members)
+	{
+		const auto* member = item.Get();
+		auto* guard = member ? Cast<AMinionEnemyCharacter>(member->Enemy()) : nullptr;
+		if (!guard || guard == &_ally) { continue; }
+		if (guard->TryCover(_attacker, _ally, _heavy)) { return true; }
+	}
+	return false;
+}
 
 //本体の担当を残し、同じ分身に集まりすぎないようにする。
 bool UMinionCombatDirector::CanAssignClone(AActor* _enemy, AActor* _player, AActor* _clone, float _range, float _ratio, int32 _limit) const
@@ -149,16 +164,22 @@ void UMinionCombatDirector::Update()
 
 		//処理に使う上限。
 		int32 limit = 2;
-		for (int32 i = 0; i < group.Num(); ++i)
+
+		//同じ相手を中心に、仲間同士が重ならない位置を割り当てる。
+		const FVector center = target->GetActorLocation();
+		const int32 groupSize = group.Num();
+		for (int32 i = 0; i < groupSize; ++i)
 		{
 			//集団戦に参加している敵の情報。
 			auto* member = group[i];
 			limit = FMath::Min(limit, FMath::Clamp(member->m_attackers, 1, 2));
 			if (member->m_hasTurn) { active.Add(member); }
 
-			//方向を決める角度。
-			const float angle = FMath::DegreesToRadians(i * MinionCombatDirectorTuning::fullTurn / group.Num() + now * member->m_orbitRate);
-			member->m_ringGoal = target->GetActorLocation() + FVector(FMath::Cos(angle), FMath::Sin(angle), 0) * member->m_radius;
+			//一周を人数で分け、BPで決めた周回の速さを足す。
+			const float slotAngle = i * MinionCombatDirectorTuning::fullTurn / groupSize;
+			const float angle = FMath::DegreesToRadians(slotAngle + now * member->m_orbitRate);
+			const FVector direction(FMath::Cos(angle), FMath::Sin(angle), 0);
+			member->m_ringGoal = center + direction * member->m_radius;
 		}
 
 		//攻撃を待つ時間。
@@ -301,6 +322,34 @@ void UMinionCombatDirector::Update()
 	}
 }
 
+//相手の近くで戦っている味方を優先して守る。
+AEnemyCharacterBase* UMinionCombatDirector::FindCoverAlly(const AEnemyCharacterBase& _shield, AActor* _target, float _range) const
+{
+	if (!IsValid(_target)) { return nullptr; }
+
+	//盾役の近くにいて、同じ相手と戦える味方だけを選ぶ。
+	const FVector start = _shield.GetActorLocation();
+	const FVector threat = _target->GetActorLocation();
+	const float rangeSq = FMath::Square(_range);
+	float bestDistSq = rangeSq;
+	AEnemyCharacterBase* best = nullptr;
+	for (const auto& member : m_members)
+	{
+		auto* ally = member.IsValid() ? Cast<AMinionEnemyCharacter>(member->Enemy()) : nullptr;
+		if (!ally || ally == &_shield || !ally->IsCombatActive()) { continue; }
+		if (ally->m_stationary || ally->m_role == EMinionRole::Shield) { continue; }
+		if (ally->m_combatTarget != _target || !member->HasTurn()) { continue; }
+
+		const FVector point = ally->GetActorLocation();
+		if (FVector::DistSquared(start, point) > rangeSq) { continue; }
+		const float distSq = FVector::DistSquared(threat, point);
+		if (distSq >= bestDistSq) { continue; }
+		bestDistSq = distSq;
+		best = ally;
+	}
+	return best;
+}
+
 //プレイヤーと戦う担当を解除する。
 void UMinionCombatDirector::ClearPlayerGuard(UMinionFormation* _member)
 {
@@ -321,7 +370,15 @@ AActor* UMinionCombatDirector::GetPlayerGuard(AActor* _player)
 		{
 			//処理の対象となる敵。
 			auto* enemy = member ? member->Enemy() : nullptr;
-			return member && member->m_enabled && enemy && enemy->IsCombatActive() && !enemy->m_stationary && enemy->m_targeting && FVector::Dist2D(enemy->GetActorLocation(), _player->GetActorLocation()) <= enemy->m_targeting->m_range;
+			if (!member || !member->m_enabled || !enemy || !enemy->IsCombatActive()) { return false; }
+
+			//挑発された敵はプレイヤーを追う担当から外す。
+			auto* targeting = enemy->m_targeting.Get();
+			if (enemy->m_stationary || !targeting || targeting->GetTauntTarget()) { return false; }
+
+			//プレイヤーを追える距離か調べる。
+			const float distance = FVector::Dist2D(enemy->GetActorLocation(), _player->GetActorLocation());
+			return distance <= targeting->m_range;
 		};
 
 	if (eligible(m_playerGuard.Get()))

@@ -2,7 +2,7 @@
 
 #include "Ghost/Role/GhostTauntComponent.h"
 #include "Combat/EnemyQuery.h"
-#include "Enemy/Minion/MinionFormation.h"
+#include "Enemy/AI/EnemyTargeting.h"
 #include "GameFramework/Character.h"
 #include "Animation/AnimMontage.h"
 #include "NiagaraFunctionLibrary.h"
@@ -56,30 +56,31 @@ void UGhostTauntComponent::Shout()
 		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(m_Radius), Params);
 
 	TSet<AActor*> Taunted;   //当たり判定を複数持つ敵に、2回かけないように
+	int32 TauntedCount = 0;
 	for (const FOverlapResult& Result : Overlaps)
 	{
 		AActor* Enemy = Result.GetActor();
 		if (!EnemyQuery::IsAliveEnemy(Enemy) || Taunted.Contains(Enemy)) continue;
 
 		Taunted.Add(Enemy);
-		ApplyTauntTo(Enemy);
+		if (ApplyTauntTo(Enemy)) { ++TauntedCount; }
 	}
 
 	if (m_bDebugDraw)
 	{
 		DrawDebugSphere(GetWorld(), Center, m_Radius, 24, FColor::Red, false, 2.f);
 		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red,
-			FString::Printf(TEXT("Taunt: %d 体を引き付けた"), Taunted.Num()));
+			FString::Printf(TEXT("Taunt: %d 体を引き付けた"), TauntedCount));
 	}
 }
 
-void UGhostTauntComponent::ApplyTauntTo(AActor* Enemy)
+bool UGhostTauntComponent::ApplyTauntTo(AActor* Enemy)
 {
-	//※ 仮の実装：敵の「攻撃してきた相手に反撃する」仕組みを使って、タンクへ向かわせる
-	//  戦闘中の雑魚にしか効かず、分身を狙う人数の上限も残る
-	//  敵担当の挑発機能（EnemyTargeting::ApplyTaunt）ができたら、ここだけ差し替える
-	if (UMinionFormation* Formation = Enemy->FindComponentByClass<UMinionFormation>())
-	{
-		Formation->Provoke(GetOwner());
-	}
+	//敵のターゲット選択に、タンクへの挑発を渡す。
+	auto* Targeting = Enemy->FindComponentByClass<UEnemyTargeting>();
+	if (!Targeting || m_TauntDuration <= 0.f) { return false; }
+
+	auto* Tank = GetOwner();
+	Targeting->ApplyTaunt(Tank, m_TauntDuration);
+	return Targeting->GetTauntTarget() == Tank;
 }

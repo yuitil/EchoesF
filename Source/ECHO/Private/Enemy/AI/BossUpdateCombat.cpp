@@ -82,6 +82,9 @@ void UBossUpdateCombat::TickNode(UBehaviorTreeComponent& _ownerComp, uint8* _nod
 	//狙っている相手。
 	AActor* target = enemy->m_targeting->SelectTarget();
 
+	//挑発中は通常の追跡や押し返しで、別の相手に切り替えない。
+	const bool taunted = enemy->m_targeting->GetTauntTarget() != nullptr;
+
 	//初めて会う前は待機し、見失った後だけ最後に見た場所から探す。
 	if (!enemy->IsA<ABossShadow>() && enemy->IsCombatActive())
 	{
@@ -94,7 +97,8 @@ void UBossUpdateCombat::TickNode(UBehaviorTreeComponent& _ownerComp, uint8* _nod
 			}
 		}
 		const bool visible = IsValid(target) && aiController->LineOfSightTo(target);
-		if (!enemy->m_targeting->m_trackPlayer && IsValid(target) && !visible && !enemy->IsActing() && enemy->GetDistanceTo(target) > enemy->m_targeting->m_range)
+		if (!taunted && !enemy->m_targeting->m_trackPlayer && IsValid(target) &&
+			!visible && !enemy->IsActing() && enemy->GetDistanceTo(target) > enemy->m_targeting->m_range)
 		{
 			target = nullptr;
 		}
@@ -128,11 +132,15 @@ void UBossUpdateCombat::TickNode(UBehaviorTreeComponent& _ownerComp, uint8* _nod
 	enemy->CheckComboRange();
 
 	//囲まれていて行動できる時は、通常の抽選より先に押し返す。
-	if (auto* boss = Cast<ABossEnemyCharacter>(enemy); boss && boss->m_crowd->TryPush())
+	if (auto* boss = Cast<ABossEnemyCharacter>(enemy); boss && !taunted && boss->m_crowd->TryPush())
 	{
 		target = boss->m_combatTarget.Get();
 	}
-	if (auto* boss = Cast<ABossEnemyCharacter>(enemy)) { boss->UpdateUltimate(_delta); }
+	if (auto* boss = Cast<ABossEnemyCharacter>(enemy))
+	{
+		boss->UpdateUltimate(_delta);
+		boss->TryTactic(aiController);
+	}
 
 	//生きていて戦闘できるか。
 	const bool alive = enemy->IsCombatActive();

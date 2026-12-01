@@ -4,7 +4,7 @@
 #include "Enemy/Boss/BossShadow.h"
 #include "Enemy/Boss/BossSpacing.h"
 #include "Ghost/GhostCharacter/GhostCharacter.h"
-#include "Ghost/GhostEnemy/GhostEnemyComponent.h"
+#include "Enemy/AI/EnemyTargeting.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "AIController.h"
@@ -53,12 +53,7 @@ void UBossCrowd::GetTargets(TArray<ACharacter*>& _targets, int32& _clones) const
 	for (TActorIterator<AGhostCharacter> it(GetWorld()); it; ++it)
 	{
 		auto* ghost = *it;
-		if (!ghost->EnemyComponent || !IsNear(ghost)) { continue; }
-		const auto state = ghost->EnemyComponent->GetLifecycleState();
-		if (state != EGhostLifecycleState::Friendly && state != EGhostLifecycleState::Warning)
-		{
-			continue;
-		}
+		if (!UEnemyTargeting::IsAvailableClone(ghost) || !IsNear(ghost)) { continue; }
 		_targets.AddUnique(ghost);
 		++_clones;
 	}

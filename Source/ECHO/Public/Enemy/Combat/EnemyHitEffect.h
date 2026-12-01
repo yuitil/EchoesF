@@ -4,6 +4,7 @@
 #include "EnemyHitEffect.generated.h"
 
 class UNiagaraSystem;
+class UStaticMeshComponent;
 
 //攻撃が当たった場所に効果を出す。
 UCLASS(ClassGroup = (Enemy), meta = (BlueprintSpawnableComponent))
@@ -19,7 +20,10 @@ public:
     void PlayHit(AActor* _attacker, const FHitResult* _hit = nullptr);
 
     //剣で受けた位置に火花を出す。
-    void PlayClash(AActor* _attacker);
+    void PlayClash(AActor* _attacker, const UStaticMeshComponent* _shield = nullptr);
+
+    //攻撃線に近い盾の表面で命中を見せる。
+    void PlayShield(const UStaticMeshComponent& _shield, const FVector& _near, const FVector& _from);
 
 public:
     //相手との位置関係から命中位置を求める。
@@ -37,6 +41,10 @@ public:
     //剣の火花を全員に見せる。
     UFUNCTION(NetMulticast, Unreliable)
     void ShowClash(FVector _point, FVector _normal);
+
+    //盾の接触位置と向きで金属音と火花を出す。
+    UFUNCTION(NetMulticast, Unreliable)
+    void ShowShield(FVector _point, FVector _normal);
 
     //攻撃が相手へ当たった演出を全員に見せる。
     UFUNCTION(NetMulticast, Unreliable)
@@ -66,6 +74,18 @@ public:
     //火花の大きさ。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Hit FX")
     FVector m_clashScale = FVector(1.f);
+
+    //盾で受けた時のNiagaraと大きさ。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Hit FX")
+    TObjectPtr<UNiagaraSystem> m_shieldEffect;
+
+    //盾の火花の大きさ。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Hit FX")
+    FVector m_shieldScale = FVector(1.f);
+
+    //波紋を表示する盾の部品タグ。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Hit FX")
+    FName m_rippleShieldTag;
 
     //弾の出現位置のずらし量。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Hit FX")

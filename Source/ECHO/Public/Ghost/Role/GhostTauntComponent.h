@@ -36,6 +36,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Ghost|Taunt", meta = (ClampMin = "100"))
 	float m_Radius = 1200.f;
 
+	//敵がタンクを狙う時間（秒）
+	UPROPERTY(EditAnywhere, Category = "Ghost|Taunt", meta = (ClampMin = "0"))
+	float m_TauntDuration = 5.f;
+
 	//叫んだ瞬間のエフェクトと音
 	UPROPERTY(EditAnywhere, Category = "Ghost|Taunt|Effect")
 	TObjectPtr<UNiagaraSystem> m_ShoutEffect;
@@ -54,5 +58,5 @@ private:
 	void Shout();
 
 	//1体の敵を引き付ける
-	void ApplyTauntTo(AActor* Enemy);
+	bool ApplyTauntTo(AActor* Enemy);
 };

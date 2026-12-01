@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "MinionFormation.generated.h"
 class AEnemyCharacterBase;
+class AAIController;
 
 //待機する敵を周囲へ動かし、攻撃の順番を守る。
 UCLASS(ClassGroup = (Enemy), meta = (BlueprintSpawnableComponent))
@@ -28,6 +29,9 @@ public:
 
     //攻撃役として前に出る準備をする。
     void PrepareAttack() { SetOrbit(false); }
+
+    //担当中でも、攻め終わったり届かなかったりした時は順番を返す。
+    void GiveUpTurn();
 
 public:
     //攻撃してきた相手への反撃を予約する。
@@ -67,6 +71,14 @@ public:
     //攻撃担当を維持するか。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation")
     bool m_holdDuel = true;
+
+    //連撃を終えたら、次に近い仲間へ順番を回す。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Timing")
+    bool m_rotateAfterAttack = false;
+
+    //加勢は、相手が攻撃を見せている間に絞る。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Timing")
+    bool m_supportNeedsOpening = true;
 
     //相手に近い敵を優先するか。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation")
@@ -160,6 +172,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Movement", meta = (ClampMin = "50"))
     float m_retreatSpeed = 280.f;
 
+    //盾役が味方を探す範囲。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Shield", meta = (ClampMin = "0"))
+    float m_coverRange = 650.f;
+
+    //盾役が味方の前に出る距離。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Shield", meta = (ClampMin = "0"))
+    float m_coverLead = 110.f;
+
+    //味方をかばう位置へ進む速さ。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Shield", meta = (ClampMin = "50"))
+    float m_coverSpeed = 200.f;
+
 protected:
 
     //ゲーム開始時に必要な状態を準備する。
@@ -175,6 +199,9 @@ private:
 
     //相手を向いた周回移動を切り替える。
     void SetOrbit(bool _enabled);
+
+    //相手に盾を向け、味方をかばう位置へ進む。
+    void MoveShield(AAIController& _ai, AEnemyCharacterBase& _enemy);
 
 private:
 

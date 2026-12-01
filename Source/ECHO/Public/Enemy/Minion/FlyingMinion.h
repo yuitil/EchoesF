@@ -22,6 +22,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "50"))
 	float m_hoverHeight = 160.f;
 
+	//戦闘中に上下する幅。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "0"))
+	float m_hoverVariation = 55.f;
+
+	//上昇と下降を一周する秒数。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "1"))
+	float m_hoverPeriod = 4.f;
+
 	//射撃するときに保つ距離。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flight", meta = (ClampMin = "100"))
 	float m_shotRange = 650.f;

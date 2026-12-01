@@ -57,9 +57,15 @@ void AFlyingMinion::Tick(float _delta)
 		direction += side * m_sideSpeed;
 	}
 
-	//高さのずれを緩やかに直す。
-	const float height = floor.ImpactPoint.Z + m_hoverHeight - here.Z;
-	direction.Z = FMath::Clamp(height / m_hoverHeight, -1.f, 1.f);
+	//戦闘中はゆっくり上下し、体が床に入らない高さを保つ。
+	const float time = GetGameTimeSinceCreation();
+	const float period = FMath::Max(1.f, m_hoverPeriod);
+	const float wave = FMath::Sin(UE_TWO_PI * time / period);
+	const float offset = m_combatTarget ? wave * m_hoverVariation : 0.f;
+	const float minHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float targetHeight = FMath::Max(minHeight, m_hoverHeight + offset);
+	const float height = floor.ImpactPoint.Z + targetHeight - here.Z;
+	direction.Z = FMath::Clamp(height / targetHeight, -1.f, 1.f);
 
 	//壁は横方向だけ調べ、下降先の床を壁として扱わない。
 	const FVector wallDirection = direction.GetSafeNormal2D();

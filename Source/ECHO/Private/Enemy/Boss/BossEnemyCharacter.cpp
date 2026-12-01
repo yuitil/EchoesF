@@ -21,8 +21,10 @@
 #include "Ghost/GhostCharacter/GhostCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
+#include "Player/ActionCharacter.h"
 
 //観戦側の画面にも同じゲージを表示する。
 void ABossEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -41,6 +43,41 @@ void ABossEnemyCharacter::UpdateUltimate(float _delta)
 	if (RequestAction(m_ultimateAction)) { m_ultimateCharge = 0.f; }
 }
 
+//影の盾で受けた時に演出の位置を渡す。
+const UStaticMeshComponent* ABossEnemyCharacter::GetGuardShield() const
+{
+	return m_tacticShield->IsVisible() && m_combat->m_bGuarding ? m_tacticShield.Get() : nullptr;
+}
+
+//近くの攻めには盾、離れた敵には矢を検討する。
+void ABossEnemyCharacter::TryTactic(AController* _controller)
+{
+	if (m_arrowAction.IsNone() || !CanDecide() || !GetPendingComboId().IsNone()) { return; }
+	auto* target = m_combatTarget.Get();
+	auto* ai = Cast<AAIController>(_controller);
+	if (!ai || !ai->LineOfSightTo(target)) { return; }
+	if (!m_shieldMove.IsNone() && GetReadyAction(m_shieldMove) && RequestAction(m_shieldMove)) { return; }
+
+	//射程に入っていて視界が通る時だけ、接近する前に矢を選ぶ。
+	if (!GetReadyAction(m_arrowAction))
+	{
+		//近くで攻められ続ける時は、一歩引いて射線を作る。
+		const bool canUseRange = m_bossPhase == EBossPhase::PhaseTwo || GetHealth() <= GetMaxHealth() * m_arrowHealth;
+		const double now = GetWorld()->GetTimeSeconds();
+		const bool close = FVector::Dist2D(target->GetActorLocation(), GetActorLocation()) < GetMeleeDistance();
+		if (!canUseRange || !close || m_arrowRetreat.IsNone() || now < m_nextArrowRetreat) { return; }
+		if (!m_defense->IsTargetAttacking(target) || !RequestAction(m_arrowRetreat)) { return; }
+		m_nextArrowRetreat = now + m_arrowRetreatDelay;
+		return;
+	}
+	if (!RequestAction(m_arrowAction)) { return; }
+
+	//走りを止め、構えを見せてから照準を合わせる。
+	ai->StopMovement();
+	const FVector direction = target->GetActorLocation() - GetActorLocation();
+	SetActorRotation(direction.GetSafeNormal2D().Rotation());
+}
+
 //動作を確かめるための幅や待ち時間。
 namespace BossEnemyCharacterTuning
 {
@@ -51,6 +88,11 @@ namespace BossEnemyCharacterTuning
 //初期設定と必要な部品を用意する。
 ABossEnemyCharacter::ABossEnemyCharacter()
 {
+	//盾の形はボスBPで設定し、専用の反撃でだけ表示する。
+	m_tacticShield = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TacticShield"));
+	m_tacticShield->SetupAttachment(GetMesh(), TEXT("hand_l"));
+	m_tacticShield->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	m_tacticShield->SetVisibility(false);
 	m_findRetreatAngle = true;
 	m_crowd = CreateDefaultSubobject<UBossCrowd>(TEXT("Crowd"));
 	m_summon = CreateDefaultSubobject<UBossShadowSummon>(TEXT("ShadowSummon"));
@@ -276,14 +318,43 @@ bool ABossEnemyCharacter::RequestCrowdPush(FName _action)
 }
 
 //現在の状態で選べる攻撃か調べる。
+bool ABossEnemyCharacter::CanUseTwoSwords() const
+{
+	if (m_arrowAction.IsNone() || m_bossPhase != EBossPhase::PhaseOne) { return true; }
+	const auto* player = Cast<AActionCharacter>(m_combatTarget);
+	const bool healthy = player && player->GetCurrentHP() > player->GetMaxHP() * .5f;
+	const bool pressed = m_summon->GetCloneCount() > 0 || (healthy && m_defense->IsTargetAttacking(m_combatTarget));
+	const float limit = pressed ? FMath::Lerp(m_dualHealth, 1.f, m_dualPressure) : m_dualHealth;
+	return GetHealth() <= GetMaxHealth() * limit;
+}
+
+//戦っているフェーズで、今使える技かを調べる。
 bool ABossEnemyCharacter::IsActionAllowed(const FEnemyActionData& _action) const
 {
 	//刀を抜き終わってから攻撃を選ぶ。
 	if (m_approach && !m_approach->HasDrawn()) { return false; }
 	if (_action.m_actionId == m_ultimateAction && !m_ultimateAction.IsNone())
 	{
-		return !IsA<ABossShadow>() && m_ultimateCharge >= 1.f;
+		const bool phaseReady = m_arrowAction.IsNone() || m_bossPhase == EBossPhase::PhaseTwo;
+		return phaseReady && !IsA<ABossShadow>() && m_ultimateCharge >= 1.f;
 	}
+
+	//序盤は一刀。影の盾はフェーズ2で攻撃を仕掛けてきた相手への反撃に使う。
+	if (_action.m_dualBlade && !CanUseTwoSwords()) { return false; }
+	if (!m_shieldMove.IsNone() && _action.m_actionId == m_shieldMove)
+	{
+		if (m_bossPhase != EBossPhase::PhaseTwo || m_combat->HasTwoSwords()) { return false; }
+		auto* target = m_combatTarget.Get();
+		if (!IsValid(target)) { return false; }
+
+		//近距離で正面から向き合う相手にも、先に盾を構えて反撃の構えを見せる。
+		const FVector facing = (GetActorLocation() - target->GetActorLocation()).GetSafeNormal2D();
+		const bool facingBoss = FVector::DotProduct(target->GetActorForwardVector(), facing) > 0.f;
+		if (!facingBoss && !m_defense->IsTargetAttacking(target)) { return false; }
+	}
+	const bool firstPhase = m_bossPhase == EBossPhase::PhaseOne;
+	const bool arrow = !m_arrowAction.IsNone() && _action.m_actionId == m_arrowAction;
+	if (arrow && firstPhase && GetHealth() > GetMaxHealth() * m_arrowHealth) { return false; }
 
 	//押し返しは人数がそろった時だけ選ぶ。
 	if (m_crowd && _action.m_actionId == m_crowd->m_action) { return m_crowd->CanPush(); }
@@ -341,6 +412,7 @@ void ABossEnemyCharacter::RecordMoveResult(FName _move, bool _hit)
 //行動終了後の状態を整える。
 void ABossEnemyCharacter::OnActionEnded()
 {
+	m_tacticShield->SetVisibility(false);
 	m_observation->MarkBossActionEnded();
 	if (m_actionSuccess && !IsA<ABossShadow>()) { m_summon->PlanAfterAttack(); }
 }
@@ -351,6 +423,7 @@ void ABossEnemyCharacter::ResetEncounter()
 	m_crowd->Reset();
 	if (!HasAuthority()) { return; }
 	m_ultimateCharge = 0.f;
+	m_nextArrowRetreat = 0.;
 
 	GetWorld()->GetTimerManager().ClearTimer(m_transitionTimer);
 	Super::ResetEncounter();
