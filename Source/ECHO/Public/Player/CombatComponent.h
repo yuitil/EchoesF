@@ -144,6 +144,9 @@ public:
 	//プレイヤーが向きたい方向を渡す関数
 	void SetDesiredDirection(const FVector& Dir) { m_DesiredDirection = Dir; }
 
+	//与えるダメージの倍率（フィールダーのバフなど。1.0 で通常）
+	void SetDamageRate(float Rate) { m_DamageRate = Rate; }
+
 protected:
 	//BPからコンボルートや各段数のパラメータを設定する配列
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Combo")
@@ -275,6 +278,7 @@ private:
 	FRotator m_TurnTargetRot;    //回転後の向き
 	float m_TurnElapsed;   //回転開始からの経過時間
 	float m_AttackStartTime = 0.f;   //今の段の攻撃を出した時刻（回避キャンセルの判定用）
+	float m_DamageRate = 1.f;        //与えるダメージの倍率（SetDamageRate で変える）
 
 	// --- タイマーハンドル ---
 	FTimerHandle ComboResetTimerHandle;

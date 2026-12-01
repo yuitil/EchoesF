@@ -344,7 +344,7 @@ int32 USkillComponent::DamageInSphere(const FVector& Center, float Radius, float
 		AActor* Enemy = R.GetActor();
 		if (!EnemyQuery::IsAliveEnemy(Enemy) || Done.Contains(Enemy)) continue;
 		Done.Add(Enemy);
-		UGameplayStatics::ApplyDamage(Enemy, Damage, Owner->GetController(), Owner, nullptr);
+		UGameplayStatics::ApplyDamage(Enemy, Damage * Owner->GetAttackRate(), Owner->GetController(), Owner, nullptr);
 	}
 
 	if (m_bDebugDraw)
@@ -465,7 +465,7 @@ void USkillComponent::DashSlash_ApplyDamage()
 	{
 		if (EnemyQuery::IsAliveEnemy(Enemy.Get()))
 		{
-			UGameplayStatics::ApplyDamage(Enemy.Get(), D.m_Damage, Owner->GetController(), Owner, nullptr);
+			UGameplayStatics::ApplyDamage(Enemy.Get(), D.m_Damage * Owner->GetAttackRate(), Owner->GetController(), Owner, nullptr);
 			++HitCount;
 		}
 	}
@@ -627,7 +627,7 @@ void USkillComponent::SkillFinish()
 		//（敵はダメージを受けると、ひるみ処理で自分の動きを止めるため、後からだと打ち消される）
 		EnemyChara->LaunchCharacter(Dir * D.m_FinishKnockback + FVector(0.f, 0.f, D.m_FinishKnockUp), true, true);
 
-		UGameplayStatics::ApplyDamage(EnemyChara, D.m_FinishDamage, Owner->GetController(), Owner, nullptr);
+		UGameplayStatics::ApplyDamage(EnemyChara, D.m_FinishDamage * Owner->GetAttackRate(), Owner->GetController(), Owner, nullptr);
 	}
 
 	if (HitActors.Num() > 0) PlayImpactShake(m_TempestFinishShake);
@@ -897,7 +897,7 @@ int32 USkillComponent::DamageInWedge(const FVector& Origin, const FVector& Dir, 
 		if (Side > L.m_BaseWidth + Forward * Tan + EnemyRadius) continue;
 
 		Done.Add(Enemy);
-		UGameplayStatics::ApplyDamage(Enemy, L.m_Damage, Owner->GetController(), Owner, nullptr);
+		UGameplayStatics::ApplyDamage(Enemy, L.m_Damage * Owner->GetAttackRate(), Owner->GetController(), Owner, nullptr);
 	}
 
 	if (m_bDebugDraw)

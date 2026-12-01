@@ -470,7 +470,8 @@ void AActionCharacter::OnHitEnemy(float EnergyGain)
 
 	//ジャスト回避の報酬中はエネルギーが倍になる
 	const float Rate = JustDodgeComponent ? JustDodgeComponent->GetEnergyRate() : 1.f;
-	SetEnergy(m_CurrentEnergy + EnergyGain * Rate);
+	//フィールダーのフィールドの中では、さらに吸収率が上がる
+	SetEnergy(m_CurrentEnergy + EnergyGain * Rate * m_FieldEnergyRate);
 
 	if (m_bDebugHP) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Cyan,
 	                                 FString::Printf(
@@ -813,6 +814,18 @@ void AActionCharacter::SetEnergy(float NewEnergy)
 {
 	m_CurrentEnergy = FMath::Clamp(NewEnergy, 0.f, m_MaxEnergy);
 	OnEnergyChanged.Broadcast(m_CurrentEnergy, m_MaxEnergy);
+}
+
+void AActionCharacter::SetFieldBuff(float AttackRate, float EnergyRate)
+{
+	m_FieldAttackRate = FMath::Max(AttackRate, 0.f);
+	m_FieldEnergyRate = FMath::Max(EnergyRate, 0.f);
+
+	//コンボ・カウンターのダメージにも反映する
+	if (CombatComponent)
+	{
+		CombatComponent->SetDamageRate(m_FieldAttackRate);
+	}
 }
 
 void AActionCharacter::OnGhostHitEnemy(float EnergyGain)

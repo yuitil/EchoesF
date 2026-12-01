@@ -14,6 +14,8 @@ class UImage;
 class UWidget;
 class UTexture2D;
 class AActionCharacter;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 UCLASS(Abstract)
 class ECHO_API UEchoStatusWidget : public UUserWidget
@@ -32,25 +34,57 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	UHorizontalBox* CapsuleBox;
 
-	// --- カプセルの見た目 ---
-	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
-	UTexture2D* CapsuleEmptyTexture;    //空き枠（グレー）
-
-	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
-	UTexture2D* CapsuleActiveTexture;   //召喚中（青）
-
-	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
-	UTexture2D* CapsuleEnemyTexture;    //敵化した分身（赤）※敵化をオンにしたとき用
-
-	//消える直前の点滅間隔（秒）
-	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
-	float m_BlinkInterval = 0.25f;
-
+	// --- 分身のアイコン（GhostManager の種類ごとに1つ。画像は種類の設定データの Icon） ---
+//アイコンの大きさと間隔
 	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
 	FVector2D m_CapsuleSize = FVector2D(40.f, 74.f);
 
 	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
 	float m_CapsuleSpacing = 6.f;
+
+	//消える直前の点滅間隔（秒）
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
+	float m_BlinkInterval = 0.25f;
+
+	//アイコンの枠に重ねるリング（M_GhostRing）
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	TObjectPtr<UMaterialInterface> m_RingMaterial;
+
+	//リングの色：出せる
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	FLinearColor m_RingReadyColor = FLinearColor(0.85f, 0.95f, 1.f, 1.f);
+
+	//リングの色：召喚中（残り寿命）
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	FLinearColor m_RingLifeColor = FLinearColor(1.f, 1.f, 1.f, 1.f);
+
+	//リングの色：リキャスト中
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	FLinearColor m_RingRecastColor = FLinearColor(0.5f, 0.5f, 0.55f, 1.f);
+
+	//リングの色：攻撃を受けた瞬間
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	FLinearColor m_RingDamageColor = FLinearColor(1.f, 0.15f, 0.1f, 1.f);
+
+	//リングの色：消す準備中（X 1回目のあと）
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule|Ring")
+	FLinearColor m_RingDismissColor = FLinearColor(1.f, 0.85f, 0.2f, 1.f);
+
+	//リキャスト中のアイコンの色（暗くする）
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule")
+	FLinearColor m_IconRecastTint = FLinearColor(0.3f, 0.3f, 0.3f, 1.f);
+
+	//ゲージが足りないときのアイコンの濃さ
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule", meta = (ClampMin = "0", ClampMax = "1"))
+	float m_IconNoStockOpacity = 0.45f;
+
+	//選んでいないアイコンの濃さ
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule", meta = (ClampMin = "0", ClampMax = "1"))
+	float m_UnselectedOpacity = 0.6f;
+
+	//選んでいるアイコンの大きさ
+	UPROPERTY(EditAnywhere, Category = "Echo|Capsule", meta = (ClampMin = "1"))
+	float m_SelectedScale = 1.2f;
 
 	// --- ゲージ画像の中で、中身が始まる位置と終わる位置（横幅に対する割合） ---
 	UPROPERTY(EditAnywhere, Category = "Echo|Gauge", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -62,22 +96,28 @@ protected:
 private:
 	TWeakObjectPtr<AActionCharacter> Player;
 	FDelegateHandle m_EnergyHandle;
-	FDelegateHandle m_GhostsHandle;
-
-	UPROPERTY()
-	TArray<UImage*> CapsuleImages;
 
 	bool TryBindPlayer();
-	void BuildCapsules(int32 Count);
 	void HandleEnergyChanged(float Current, float Max);
-	void HandleGhostsChanged();
 
-	TArray<EGhostLifecycleState> m_CachedStates;   //各カプセルに対応する分身の状態
-	bool m_bBlinkOn = true;                        //点滅の今の状態
-	int32 m_SelectedSlot = 0;                      //召喚する種類として選んでいる枠
+	// --- 分身のアイコン ---
+	//アイコンとリングを重ねたまとまり（大きさと濃さを変える）
+	UPROPERTY()
+	TArray<TObjectPtr<UWidget>> m_GhostIconRoots;
 
-	void ApplyCapsuleTextures();
-	UTexture2D* GetCapsuleTexture(int32 Index) const;
+	UPROPERTY()
+	TArray<TObjectPtr<UImage>> m_GhostIcons;
+
+	//リングのマテリアル（アイコンごとに1つ。値を毎フレーム渡す）
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> m_RingMIDs;
+
+	TArray<float> m_LastLifeRatio;                 //前のフレームの残り寿命（攻撃で縮んだかを見る）
+	TArray<float> m_RingFlash;                     //攻撃を受けた瞬間の赤い光（1 → 0）
+	TArray<EGhostLifecycleState> m_CachedStates;   //各アイコンに対応する分身の状態
+
+	void BuildGhostIcons();
+	void UpdateGhostIcons(float DeltaTime);
 
 	//----------------
 	//HPバー

@@ -381,7 +381,7 @@ void UCombatComponent::CheckHit()
 
 		//UE標準の汎用ダメージシステムを適応
 		UGameplayStatics::ApplyDamage(
-			HitActor, Step.Damage,
+			HitActor, Step.Damage * m_DamageRate,
 			OwnerCharacter->GetController(),
 			OwnerCharacter,
 			UDamageType::StaticClass());

@@ -480,6 +480,12 @@ public:
 	//分身の召喚・管理（UI が分身の状態を読むのに使う）
 	UGhostManagerComponent* GetGhostManager() const { return GhostManager; }
 
+	//フィールダーのバフ（フィールドの中にいる間だけ。1.0 で効果なし）
+	void SetFieldBuff(float AttackRate, float EnergyRate);
+
+	//与えるダメージの倍率（技のダメージに使う）
+	float GetAttackRate() const { return m_FieldAttackRate; }
+
 private:
 	//ゲージ1本分のエネルギー量
 	UPROPERTY(EditAnywhere, Category = "Ghost")
@@ -492,6 +498,10 @@ private:
 	//ゲーム開始時と、やられて復帰したときのエネルギー本数
 	UPROPERTY(EditAnywhere, Category = "Ghost", meta = (ClampMin = "0"))
 	int32 m_iStartEnergyStock = 1;
+
+	//フィールダーのバフの倍率（1.0 で効果なし）
+	float m_FieldAttackRate = 1.f;
+	float m_FieldEnergyRate = 1.f;
 
 	//エネルギーを変更する窓口（変更したら必ずUIに通知する）
 	void SetEnergy(float NewEnergy);

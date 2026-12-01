@@ -11,6 +11,10 @@
 #include "Components/Image.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Texture2D.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Ghost/Data/GhostTypeData.h"
 
 void UEchoStatusWidget::NativeConstruct()
 {
@@ -79,20 +83,8 @@ void UEchoStatusWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		if (HPTrailBar) HPTrailBar->SetPercent(ToHPBarPercent(m_TrailRatio));
 	}
 
-	//点滅：切り替わる瞬間だけテクスチャを更新する（毎フレーム更新しない）
-	if (m_BlinkInterval > 0.f && GetWorld())
-	{
-		const float Time = GetWorld()->GetTimeSeconds();
-		const bool bOn = FMath::Fmod(Time, m_BlinkInterval * 2.f) < m_BlinkInterval;
-		if (bOn != m_bBlinkOn)
-		{
-			m_bBlinkOn = bOn;
-			if (m_CachedStates.Contains(EGhostLifecycleState::Warning))
-			{
-				ApplyCapsuleTextures();
-			}
-		}
-	}
+	//分身のアイコン：残り寿命・リキャスト・選択などを毎フレーム反映
+	UpdateGhostIcons(InDeltaTime);
 }
 
 void UEchoStatusWidget::NativeDestruct()
@@ -100,7 +92,6 @@ void UEchoStatusWidget::NativeDestruct()
 	if (AActionCharacter* P = Player.Get())
 	{
 		P->OnEnergyChanged.Remove(m_EnergyHandle);
-		if (UGhostManagerComponent* GM = P->GetGhostManager()) GM->OnSlotsChanged.Remove(m_GhostsHandle);
 		P->OnHPChanged.Remove(m_HPHandle);
 		P->OnHealCountChanged.Remove(m_HealCountHandle);
 	}
@@ -114,40 +105,79 @@ bool UEchoStatusWidget::TryBindPlayer()
 
 	Player = P;
 	m_EnergyHandle = P->OnEnergyChanged.AddUObject(this, &UEchoStatusWidget::HandleEnergyChanged);
-	UGhostManagerComponent* GM = P->GetGhostManager();
-	if (GM) m_GhostsHandle = GM->OnSlotsChanged.AddUObject(this, &UEchoStatusWidget::HandleGhostsChanged);
 	m_HPHandle = P->OnHPChanged.AddUObject(this, &UEchoStatusWidget::HandleHPChanged);
 	m_HealCountHandle = P->OnHealCountChanged.AddUObject(this, &UEchoStatusWidget::HandleHealCountChanged);
 
-	BuildCapsules(GM ? GM->GetSlotCount() : 0);
+	BuildGhostIcons();
 
 	//初期表示
 	HandleEnergyChanged(P->GetCurrentEnergy(), P->GetMaxEnergy());
-	HandleGhostsChanged();
 	HandleHPChanged(P->GetCurrentHP(), P->GetMaxHP());
 	HandleHealCountChanged(P->GetHealCount(), P->GetMaxHealCount());
 	return true;
 }
 
-void UEchoStatusWidget::BuildCapsules(int32 Count)
+void UEchoStatusWidget::BuildGhostIcons()
 {
 	if (!CapsuleBox) return;
 
 	CapsuleBox->ClearChildren();
-	CapsuleImages.Reset();
+	m_GhostIconRoots.Reset();
+	m_GhostIcons.Reset();
+	m_RingMIDs.Reset();
+	m_LastLifeRatio.Reset();
+	m_RingFlash.Reset();
 
-	//最大召喚数ぶんカプセルを並べる
+	UGhostManagerComponent* GM = Player.IsValid() ? Player->GetGhostManager() : nullptr;
+	const int32 Count = GM ? GM->GetSlotCount() : 0;
+
 	for (int32 i = 0; i < Count; ++i)
 	{
-		UImage* Img = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		Img->SetDesiredSizeOverride(m_CapsuleSize);
+		//アイコンとリングを、同じ大きさで重ねる（リングはアイコンに対する割合で描くので、大きさを変えてもずれない）
+		UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+		UImage* Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		UImage* Ring = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 
-		if (UHorizontalBoxSlot* BoxSlot = CapsuleBox->AddChildToHorizontalBox(Img))
+		Icon->SetDesiredSizeOverride(m_CapsuleSize);
+		Ring->SetDesiredSizeOverride(m_CapsuleSize);
+
+		const UGhostTypeData* Type = GM->GetTypeData(i);
+		if (Type && Type->Icon)
+		{
+			Icon->SetBrushFromTexture(Type->Icon, false);
+		}
+
+		UMaterialInstanceDynamic* MID = m_RingMaterial ? UMaterialInstanceDynamic::Create(m_RingMaterial, this) : nullptr;
+		if (MID)
+		{
+			Ring->SetBrushFromMaterial(MID);
+		}
+		else
+		{
+			Ring->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		Root->AddChildToOverlay(Icon);
+		Root->AddChildToOverlay(Ring);   //あとに足したほうが手前に描かれる
+		Root->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+
+		if (UHorizontalBoxSlot* BoxSlot = CapsuleBox->AddChildToHorizontalBox(Root))
 		{
 			BoxSlot->SetPadding(FMargin(0.f, 0.f, m_CapsuleSpacing, 0.f));
 			BoxSlot->SetVerticalAlignment(VAlign_Center);
 		}
-		CapsuleImages.Add(Img);
+
+		//種類が未設定の枠は出さない
+		if (!Type)
+		{
+			Root->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		m_GhostIconRoots.Add(Root);
+		m_GhostIcons.Add(Icon);
+		m_RingMIDs.Add(MID);
+		m_LastLifeRatio.Add(0.f);
+		m_RingFlash.Add(0.f);
 	}
 }
 
@@ -189,55 +219,92 @@ void UEchoStatusWidget::HandleEnergyChanged(float Current, float Max)
 	m_MaxStockCache = MaxStock;
 }
 
-void UEchoStatusWidget::HandleGhostsChanged()
+void UEchoStatusWidget::UpdateGhostIcons(float DeltaTime)
 {
 	UGhostManagerComponent* GM = Player.IsValid() ? Player->GetGhostManager() : nullptr;
 	if (!GM) return;
 
-	//枠ごとの分身の状態と、選んでいる枠を保存して、カプセルの見た目を更新
 	GM->GetSlotStates(m_CachedStates);
-	m_SelectedSlot = GM->GetSelectedIndex();
-	ApplyCapsuleTextures();
-}
+	const int32 Selected = GM->GetSelectedIndex();
 
-UTexture2D* UEchoStatusWidget::GetCapsuleTexture(int32 Index) const
-{
-	//分身がいない枠はグレー
-	if (!m_CachedStates.IsValidIndex(Index)) return CapsuleEmptyTexture;
+	//点滅は実時間で数える（ジャスト回避のスロー中も同じ速さ）
+	const float RealTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+	const bool bBlinkOn = (m_BlinkInterval <= 0.f) || FMath::Fmod(RealTime, m_BlinkInterval * 2.f) < m_BlinkInterval;
+	const bool bFastBlinkOn = FMath::Fmod(RealTime, 0.2f) < 0.1f;   //消す準備中は速く点滅
 
-	switch (m_CachedStates[Index])
+	for (int32 i = 0; i < m_GhostIcons.Num(); ++i)
 	{
-	case EGhostLifecycleState::Warning:
-		//消える直前：青とグレーを交互に
-		return m_bBlinkOn ? CapsuleActiveTexture : CapsuleEmptyTexture;
+		const UGhostTypeData* Type = GM->GetTypeData(i);
+		if (!Type) continue;
 
-	case EGhostLifecycleState::Corrupted:
-	case EGhostLifecycleState::Enemy:
-		//敵化した分身は赤
-		return CapsuleEnemyTexture ? CapsuleEnemyTexture : CapsuleActiveTexture;
+		const bool bActive = GM->IsActive(i);
+		const float Recast = GM->GetRecastRatio(i);
+		const float Life = GM->GetLifeRatio(i);
 
-	case EGhostLifecycleState::Dead:
-		return CapsuleEmptyTexture;
-
-	default:
-		//通常（Friendly）は青
-		return CapsuleActiveTexture;
-	}
-}
-
-void UEchoStatusWidget::ApplyCapsuleTextures()
-{
-	for (int32 i = 0; i < CapsuleImages.Num(); ++i)
-	{
-		if (UTexture2D* Tex = GetCapsuleTexture(i))
+		//攻撃を受けて寿命が縮んだ瞬間：時間で減る分より大きく減っていたら、リングを赤く光らせる
+		const float TimeDrop = (Type->m_Lifetime > 0.f) ? DeltaTime / Type->m_Lifetime : 0.f;
+		if (bActive && m_LastLifeRatio[i] - Life > TimeDrop * 1.5f + 0.002f)
 		{
-			CapsuleImages[i]->SetBrushFromTexture(Tex, false);
+			m_RingFlash[i] = 1.f;
+		}
+		m_RingFlash[i] = FMath::Max(0.f, m_RingFlash[i] - DeltaTime * 4.f);
+		m_LastLifeRatio[i] = Life;
+
+		//状態ごとの見た目
+		float Percent = 1.f;
+		FLinearColor RingColor = m_RingReadyColor;
+		FLinearColor IconTint = FLinearColor::White;
+		float Opacity = 1.f;
+
+		if (bActive)
+		{
+			//召喚中：リングが残り寿命
+			Percent = Life;
+			RingColor = m_RingLifeColor;
+
+			if (GM->IsDismissPending(i))
+			{
+				//消す準備中：黄色で速く点滅
+				RingColor = m_RingDismissColor;
+				Opacity = bFastBlinkOn ? 1.f : 0.4f;
+			}
+			else if (m_CachedStates.IsValidIndex(i) && m_CachedStates[i] == EGhostLifecycleState::Warning)
+			{
+				//消える直前：点滅
+				Opacity = bBlinkOn ? 1.f : 0.4f;
+			}
+		}
+		else if (Recast < 1.f)
+		{
+			//リキャスト中：アイコンを暗く、リングがたまっていく
+			Percent = Recast;
+			RingColor = m_RingRecastColor;
+			IconTint = m_IconRecastTint;
+		}
+		else if (!GM->CanSummon(i))
+		{
+			//ゲージが足りない：薄く
+			Opacity = m_IconNoStockOpacity;
 		}
 
-		//選んでいる枠は大きく、ほかは少し薄く
-		const bool bSelected = (i == m_SelectedSlot);
-		CapsuleImages[i]->SetRenderScale(FVector2D(bSelected ? 1.2f : 1.f));
-		CapsuleImages[i]->SetRenderOpacity(bSelected ? 1.f : 0.6f);
+		RingColor = FMath::Lerp(RingColor, m_RingDamageColor, m_RingFlash[i]);
+
+		//選んでいる種類は大きく、ほかは薄く
+		const bool bSelected = (i == Selected);
+		if (!bSelected)
+		{
+			Opacity *= m_UnselectedOpacity;
+		}
+
+		m_GhostIcons[i]->SetColorAndOpacity(IconTint);
+		m_GhostIconRoots[i]->SetRenderOpacity(Opacity);
+		m_GhostIconRoots[i]->SetRenderScale(FVector2D(bSelected ? m_SelectedScale : 1.f));
+
+		if (UMaterialInstanceDynamic* MID = m_RingMIDs[i])
+		{
+			MID->SetScalarParameterValue(TEXT("Percent"), Percent);
+			MID->SetVectorParameterValue(TEXT("RingColor"), RingColor);
+		}
 	}
 }
 
