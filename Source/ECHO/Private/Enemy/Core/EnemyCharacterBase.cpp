@@ -885,19 +885,26 @@ bool AEnemyCharacterBase::RequestAction(FName _actionId)
 	++m_actionSerial;
 	m_actionSuccess = false;
 
-	//空中にいるか。
-	const bool airborne = GetCharacterMovement()->IsFalling();
-
-	//上下方向の速度。
-	const float verticalSpeed = GetCharacterMovement()->Velocity.Z;
+	//飛行中は横移動を保ち、打ち上げ中は上下の動きだけを保つ。
+	auto* move = GetCharacterMovement();
+	const FVector speed = move->Velocity;
+	const bool flying = move->IsFlying();
+	const bool airborne = move->IsFalling();
 
 	if (AAIController* aiController = Cast<AAIController>(GetController()))
 	{
 		aiController->StopMovement();
 	}
 
-	GetCharacterMovement()->StopMovementImmediately();
-	if (airborne) { GetCharacterMovement()->Velocity.Z = verticalSpeed; }
+	if (flying)
+	{
+		move->Velocity = speed;
+	}
+	else
+	{
+		move->StopMovementImmediately();
+		if (airborne) { move->Velocity.Z = speed.Z; }
+	}
 
 	//相手へ向かう方向。
 	FVector targetDirection = m_combatTarget->GetActorLocation() - GetActorLocation();
