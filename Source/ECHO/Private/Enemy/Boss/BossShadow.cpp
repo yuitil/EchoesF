@@ -268,9 +268,9 @@ void ABossShadow::Tick(float _delta)
 	if (HasAuthority() && !m_fading)
 	{
 		AActor* target = m_targeting->SelectTarget();
-		const bool taunted = m_targeting->GetTauntTarget() != nullptr;
+		const bool forced = m_targeting->HasForcedTarget();
 		const double now = GetWorld()->GetTimeSeconds();
-		if (!taunted && !Cast<AGhostCharacter>(target) && (!target || now >= m_nextSearch))
+		if (!forced && !Cast<AGhostCharacter>(target) && (!target || now >= m_nextSearch))
 		{
 			m_nextSearch = now + FMath::Max(.05f, m_searchDelay);
 			if (auto* clone = FindClone())

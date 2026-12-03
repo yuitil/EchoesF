@@ -109,12 +109,6 @@ void AGhostCharacter::OnCorrupted()
 float AGhostCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 	AController* EventInstigator, AActor* DamageCauser)
 {
-	//役割ごとの反応（アーチャーは逃げる）
-	if (UGhostRoleComponent* RoleComp = FindComponentByClass<UGhostRoleComponent>())
-	{
-		RoleComp->OnDamaged(DamageAmount, DamageCauser);
-	}
-
 	//縮まない種類は、攻撃を受けても何も起きない
 	if (m_DamageToLife <= 0.f || !EnemyComponent) return 0.f;
 

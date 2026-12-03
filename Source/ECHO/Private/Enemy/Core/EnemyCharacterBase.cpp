@@ -4,6 +4,7 @@
 #include "Enemy/Audio/EnemyAudio.h"
 #include "Enemy/Animation/EnemySwing.h"
 #include "Enemy/AI/EnemyTargeting.h"
+#include "Enemy/Minion/MinionFormation.h"
 
 #include "Enemy/Core/EnemyTraversal.h"
 #include "Combat/GAS/CombatAbilitySystemComponent.h"
@@ -449,6 +450,11 @@ float AEnemyCharacterBase::TakeDamage(float _damage, const FDamageEvent& _damage
 
 	if (applied > 0.f && result != EDefenseResult::Guard)
 	{
+		//本人の一撃を受けた敵だけ、タンク分身から狙いを切り替える。
+		if (m_targeting->RetaliateAfterHit(attacker))
+		{
+			if (auto* group = FindComponentByClass<UMinionFormation>()) { group->Provoke(attacker); }
+		}
 
 		//ぶつかった場所の情報。
 		const FHitResult* hit = _damageEvent.IsOfType(FPointDamageEvent::ClassID) ? &static_cast<const FPointDamageEvent&>(_damageEvent).HitInfo : nullptr;
@@ -879,19 +885,26 @@ bool AEnemyCharacterBase::RequestAction(FName _actionId)
 	++m_actionSerial;
 	m_actionSuccess = false;
 
-	//空中にいるか。
-	const bool airborne = GetCharacterMovement()->IsFalling();
-
-	//上下方向の速度。
-	const float verticalSpeed = GetCharacterMovement()->Velocity.Z;
+	//飛行中は横移動を保ち、打ち上げ中は上下の動きだけを保つ。
+	auto* move = GetCharacterMovement();
+	const FVector speed = move->Velocity;
+	const bool flying = move->IsFlying();
+	const bool airborne = move->IsFalling();
 
 	if (AAIController* aiController = Cast<AAIController>(GetController()))
 	{
 		aiController->StopMovement();
 	}
 
-	GetCharacterMovement()->StopMovementImmediately();
-	if (airborne) { GetCharacterMovement()->Velocity.Z = verticalSpeed; }
+	if (flying)
+	{
+		move->Velocity = speed;
+	}
+	else
+	{
+		move->StopMovementImmediately();
+		if (airborne) { move->Velocity.Z = speed.Z; }
+	}
 
 	//相手へ向かう方向。
 	FVector targetDirection = m_combatTarget->GetActorLocation() - GetActorLocation();

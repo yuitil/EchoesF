@@ -36,12 +36,15 @@ void UEnemyTargeting::ApplyTaunt(AActor* _taunter, float _duration)
 {
 	//敵の行動を決める側だけで挑発を受ける。
 	const auto* enemy = Cast<AEnemyCharacterBase>(GetOwner());
-	if (!enemy || !enemy->HasAuthority() || !CanAcceptTaunt()) { return; }
-	if (!FMath::IsFinite(_duration) || _duration <= 0.f || !IsCandidate(_taunter)) { return; }
+	if (!enemy || !enemy->HasAuthority() || !enemy->IsCombatActive() || !m_acceptTaunt) { return; }
+	if (!FMath::IsFinite(_duration) || _duration <= 0.f) { return; }
+	const auto* ghost = Cast<AGhostCharacter>(_taunter);
+	if (ghost ? !IsAvailableClone(ghost) : !IsCandidate(_taunter)) { return; }
 
 	//最後に受けた挑発の相手と期限を記録する。
 	m_taunter = _taunter;
 	m_tauntEnd = GetWorld()->GetTimeSeconds() + _duration;
+	m_retaliateUntil = 0.;
 }
 
 //相手が消えた時や期限が来た時は、挑発を解除する。
@@ -50,13 +53,14 @@ AActor* UEnemyTargeting::GetTauntTarget()
 	//現在の挑発相手。
 	auto* taunter = m_taunter.Get();
 	const auto* world = GetWorld();
-	if (taunter && world && world->GetTimeSeconds() < m_tauntEnd &&
-		CanAcceptTaunt() && IsCandidate(taunter))
+	if (taunter && world && m_acceptTaunt && world->GetTimeSeconds() < m_tauntEnd)
 	{
-		return taunter;
+		const auto* ghost = Cast<AGhostCharacter>(taunter);
+		if (ghost ? IsAvailableClone(ghost) : IsCandidate(taunter)) { return taunter; }
 	}
 
-	ClearTaunt();
+	m_taunter.Reset();
+	m_tauntEnd = 0.;
 	return nullptr;
 }
 
@@ -65,14 +69,32 @@ void UEnemyTargeting::ClearTaunt()
 {
 	m_taunter.Reset();
 	m_tauntEnd = 0.;
+	m_retaliateUntil = 0.;
 }
 
-//プレイヤー追跡役は、BPで挑発が有効でも本体を優先する。
-bool UEnemyTargeting::CanAcceptTaunt() const
+//分身の攻撃では解除せず、プレイヤー本人に当てられた敵だけ反撃する。
+bool UEnemyTargeting::RetaliateAfterHit(AActor* _attacker)
 {
-	const auto* minion = Cast<AMinionEnemyCharacter>(GetOwner());
-	const bool playerHunter = minion && minion->m_role == EMinionRole::PlayerHunter;
-	return m_acceptTaunt && !playerHunter;
+	if (!IsValid(_attacker) || _attacker != UGameplayStatics::GetPlayerPawn(this, 0)) { return false; }
+	if (!GetTauntTarget() && !GetRetaliationTarget()) { return false; }
+	ClearTaunt();
+	m_retaliateUntil = GetWorld()->GetTimeSeconds() + m_retaliateTime;
+	return true;
+}
+
+//反撃の期限を確認する。
+AActor* UEnemyTargeting::GetRetaliationTarget() const
+{
+	const auto* world = GetWorld();
+	if (!world || world->GetTimeSeconds() >= m_retaliateUntil) { return nullptr; }
+	auto* player = UGameplayStatics::GetPlayerPawn(this, 0);
+	return IsCandidate(player) ? player : nullptr;
+}
+
+//ボスや影も、予約した相手を通常の探索で上書きしない。
+bool UEnemyTargeting::HasForcedTarget()
+{
+	return GetTauntTarget() || GetRetaliationTarget();
 }
 
 //本体を追う担当は、本体が見えている間は狙いを保つ。
@@ -111,8 +133,11 @@ AActor* UEnemyTargeting::PickTarget(bool _minion)
 	auto* taunter = GetTauntTarget();
 	if (enemy->IsActing())
 	{
+		const auto* ghost = Cast<AGhostCharacter>(enemy->m_combatTarget);
+		if (IsAvailableClone(ghost)) { return enemy->m_combatTarget; }
 		return IsCandidate(enemy->m_combatTarget) ? enemy->m_combatTarget.Get() : nullptr;
 	}
+	if (auto* player = GetRetaliationTarget()) { return player; }
 	if (taunter) { return taunter; }
 
 	//挑発がなければ影は元の担当に戻る。

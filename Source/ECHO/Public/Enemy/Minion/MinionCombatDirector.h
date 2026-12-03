@@ -25,6 +25,9 @@ public:
     //集団の攻撃役と待機役を更新する。
     void Update();
 
+    //他の敵の位置や移動先と重ならないか調べる。
+    bool IsOrbitPointClear(const UMinionFormation& _member, const FVector& _point) const;
+
     //攻撃線に入っている盾役が、その一撃を引き受けられるか調べる。
     bool TryCover(AActor* _attacker, const AEnemyCharacterBase& _ally, bool _heavy);
 

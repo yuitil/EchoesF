@@ -223,26 +223,6 @@ struct FUltimateLevelData
 	//この段階で使うゲージの本数（合計）。0 なら段階の番号と同じ本数（1段=1本、2段=2本…）
 	UPROPERTY(EditAnywhere, Category = "Ultimate", meta = (ClampMin = "0"))
 	int32 m_StockCost = 0;
-
-	//この段階までたまったときの、ため中のガタガタの強さ（段階の間はなめらかに上がっていく）
-	UPROPERTY(EditAnywhere, Category = "Ultimate|CameraShake", meta = (ClampMin = "0"))
-	float m_ChargeShakeScale = 0.5f;
-
-	//放った瞬間の「ドン」の強さ
-	UPROPERTY(EditAnywhere, Category = "Ultimate|CameraShake", meta = (ClampMin = "0"))
-	float m_ReleaseShakeScale = 1.f;
-
-	//1ヒットごとの揺れの強さ（多段ヒットなら、ヒットのたびに揺れる）
-	UPROPERTY(EditAnywhere, Category = "Ultimate|CameraShake", meta = (ClampMin = "0"))
-	float m_HitShakeScale = 0.5f;
-
-	//この段階のとき、カメラを通常よりどれだけ後ろに引くか（上に伸びる光が見えるように）
-	UPROPERTY(EditAnywhere, Category = "Ultimate|Camera", meta = (ClampMin = "0"))
-	float m_CameraPullBack = 0.f;
-
-	//この段階のとき、カメラの注視点をどれだけ上げるか（柱の上のほうを画面に入れる）
-	UPROPERTY(EditAnywhere, Category = "Ultimate|Camera", meta = (ClampMin = "0"))
-	float m_CameraLift = 0.f;
 };
 
 USTRUCT(BlueprintType)

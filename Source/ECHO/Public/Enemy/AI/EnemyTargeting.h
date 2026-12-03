@@ -30,6 +30,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target")
 	bool m_acceptTaunt = true;
 
+	//挑発を破ったプレイヤー本人を優先する秒数。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target", meta = (ClampMin = "0.1"))
+	float m_retaliateTime = 4.f;
+
 	//戦闘開始後、壁の向こうのプレイヤーも追う。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target")
 	bool m_trackPlayer = false;
@@ -103,6 +107,12 @@ public:
 	//挑発の期限と相手の状態を確認する。
 	AActor* GetTauntTarget();
 
+	//本人の攻撃で挑発を解除し、反撃を予約する。
+	bool RetaliateAfterHit(AActor* _attacker);
+
+	//挑発か本人への反撃が続いているか。
+	bool HasForcedTarget();
+
 	//戦闘のやり直しに合わせて挑発を解除する。
 	void ClearTaunt();
 
@@ -116,12 +126,15 @@ private:
 	//雑魚敵の担当と反撃を見て相手を選ぶ。
 	AActor* PickForFormation(AEnemyCharacterBase* _enemy);
 
-	//プレイヤーを追う役以外で、挑発が有効か調べる。
-	bool CanAcceptTaunt() const;
+	//反撃の期限内ならプレイヤー本人を返す。
+	AActor* GetRetaliationTarget() const;
 
 	//挑発した相手。消滅を妨げない参照で持つ。
 	TWeakObjectPtr<AActor> m_taunter;
 
 	//挑発が切れる時刻。
 	double m_tauntEnd = 0.;
+
+	//本人を狙い返す期限。
+	double m_retaliateUntil = 0.;
 };

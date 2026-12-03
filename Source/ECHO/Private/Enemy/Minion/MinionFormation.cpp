@@ -18,7 +18,7 @@ namespace MinionFormationTuning
 	//周回速度の下限。
 	constexpr auto minOrbitSpeed = 50.f;
 	//移動先を更新する間隔。
-	constexpr auto moveDelay = .7;
+	constexpr auto moveDelay = .45;
 	//一度に周回する角度の上限。
 	constexpr auto maxOrbitStep = 25.f;
 	//周回の基本速度。
@@ -112,17 +112,16 @@ void UMinionFormation::Provoke(AActor* _attacker)
 		return;
 	}
 
-	//挑発されている間は、攻撃を受けても相手を変えない。
+	//タンク分身が狙いに残っている間は、別の分身へ反撃しない。
 	if (enemy->m_targeting->GetTauntTarget()) { return; }
 
 	m_counterTarget = _attacker;
 
-	//enemy->m_combatTarget == _attacker)|攻撃の途中で別の相手へ急に向かないようにする。
+	//攻撃の途中で別の相手へ急に向かないようにする。
 	if (!enemy->IsActing() || enemy->m_combatTarget == _attacker)
 	{
-		if (enemy->m_combatTarget != _attacker) { ReleaseTurn(); }
+		if (enemy->m_combatTarget != _attacker) { GiveUpTurn(); }
 		enemy->m_combatTarget = _attacker;
-		m_target = _attacker;
 	}
 
 	//現在の時刻。
@@ -139,6 +138,9 @@ void UMinionFormation::Provoke(AActor* _attacker)
 //反撃を開始する時間か調べる。
 bool UMinionFormation::WantsCounter() const
 {
+	const auto* enemy = Enemy();
+	if (!enemy || !m_counterTarget.IsValid() || enemy->m_combatTarget != m_counterTarget.Get()) { return false; }
+
 	//現在の時刻。
 	const double now = GetWorld()->GetTimeSeconds();
 	return now >= m_counterReady && now < m_counterUntil;
@@ -184,6 +186,7 @@ void UMinionFormation::SetOrbit(bool _enabled)
 			ai->ClearFocus(EAIFocusPriority::Gameplay);
 	}
 	m_orbit = _enabled;
+	if (!_enabled) { m_reservedPoint.Reset(); }
 	if (_enabled && ai) { ai->SetFocus(m_target.Get()); }
 }
 
@@ -207,7 +210,11 @@ void UMinionFormation::TickComponent(float _delta, ELevelTick _type, FActorCompo
 		m_hasTurn = false;
 		m_gapSince = -1.;
 		m_target = enemy->m_combatTarget;
-		m_ready = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, m_observeTime);
+		m_ringGoal = FVector::ZeroVector;
+		m_nextMove = 0.;
+		const double now = GetWorld()->GetTimeSeconds();
+		const bool counter = IsProvoked() && m_counterTarget == m_target;
+		m_ready = counter ? FMath::Max(now, m_counterReady) : now + FMath::Max(0.f, m_observeTime);
 	}
 
 	GetWorld()->GetSubsystem<UMinionCombatDirector>()->Update();
@@ -246,17 +253,12 @@ void UMinionFormation::TickComponent(float _delta, ELevelTick _type, FActorCompo
 		SetOrbit(true);
 	}
 	if (enemy->m_stationary || !enemy->GetCharacterMovement()->IsMovingOnGround()) { return; }
+	if (m_ringGoal.IsNearlyZero()) { return; }
 
 	//現在の時刻。
 	const double now = GetWorld()->GetTimeSeconds();
 	if (now < m_nextMove) { return; }
 	m_nextMove = now + MinionFormationTuning::moveDelay;
-
-	//歩ける場所を調べる機能。
-	auto* nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
-
-	//歩ける場所へ補正した位置。
-	FNavLocation projected;
 
 	//相手を囲む中心位置。
 	const FVector center = m_target->GetActorLocation();
@@ -279,33 +281,50 @@ void UMinionFormation::TickComponent(float _delta, ELevelTick _type, FActorCompo
 	const float step = angle + FMath::Clamp(difference, -stepLimit, stepLimit);
 
 	//判定に使う半径。
-	const float radius = FMath::FInterpConstantTo(radial.Size2D(), m_radius, MinionFormationTuning::moveStep, m_retreatSpeed);
+	const float goalRadius = goalDir.Size2D();
+	const float radius = FMath::FInterpConstantTo(radial.Size2D(), goalRadius, MinionFormationTuning::moveStep, m_retreatSpeed);
 
 	//経路上の次の位置。
 	const FVector waypoint = center + FRotator(0, step, 0).Vector() * radius;
+	m_reservedPoint.Reset();
+	if (MoveToOrbitPoint(*ai, *enemy, waypoint)) { return; }
 
+	//壁際で持ち場が重なった時は、一つ外側に場所があるか調べる。
+	const FVector outward = (waypoint - center).GetSafeNormal2D();
+	const FVector outerPoint = waypoint + outward * m_slotSpacing;
+	if (!MoveToOrbitPoint(*ai, *enemy, outerPoint)) { ai->StopMovement(); }
+}
+
+//行き先の間隔と経路を確かめてから周回する。
+bool UMinionFormation::MoveToOrbitPoint(AAIController& _ai, AEnemyCharacterBase& _enemy, const FVector& _goal)
+{
 	//目的地の周りで床を探す範囲。
+	const auto* nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	FNavLocation projected;
 	const float width = MinionFormationTuning::navWidth;
 	const FVector searchArea(width, width, MinionFormationTuning::navHeight);
-	if (!nav || !nav->ProjectPointToNavigation(waypoint, projected, searchArea))
-	{
-		ai->StopMovement();
-		return;
-	}
+	if (!nav || !nav->ProjectPointToNavigation(_goal, projected, searchArea)) { return false; }
+	const auto* director = GetWorld()->GetSubsystem<UMinionCombatDirector>();
+	if (!director->IsOrbitPointClear(*this, projected.Location)) { return false; }
 
 	//目的地までの移動経路。
-	auto* path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), enemy->GetActorLocation(), projected.Location, enemy);
-	if (!path || !path->IsValid() || path->IsPartial()) { return; }
+	auto* path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), _enemy.GetActorLocation(), projected.Location, &_enemy);
+	if (!path || !path->IsValid() || path->IsPartial()) { return false; }
 	//相手の近くからでも、外へ離れる経路なら通れる。
-	const float safeRange = enemy->GetMeleeDistance() * MinionFormationTuning::pathMargin;
+	const FVector center = m_target->GetActorLocation();
+	const float safeRange = _enemy.GetMeleeDistance() * MinionFormationTuning::pathMargin;
 	for (int32 i = 1; i < path->PathPoints.Num(); ++i)
 	{
 		const FVector from = (path->PathPoints[i - 1] - center) * FVector(1, 1, 0);
 		const FVector to = (path->PathPoints[i] - center) * FVector(1, 1, 0);
 		if (from.Size2D() < safeRange && FVector::DotProduct(from, to - from) >= 0.f) { continue; }
-		if (FMath::PointDistToSegment(FVector::ZeroVector, from, to) < safeRange) { return; }
+		if (FMath::PointDistToSegment(FVector::ZeroVector, from, to) < safeRange) { return false; }
 	}
-	ai->MoveToLocation(projected.Location, MinionFormationTuning::stopRange, false, true, true, true, nullptr, false);
+	const float stop = MinionFormationTuning::stopRange;
+	const auto result = _ai.MoveToLocation(projected.Location, stop, false, true, true, true, nullptr, false);
+	if (result == EPathFollowingRequestResult::Failed) { return false; }
+	m_reservedPoint = projected.Location;
+	return true;
 }
 
 //盾役は相手から離れるための移動をせず、味方がいれば攻撃線に入る。
