@@ -6,6 +6,7 @@
 #include "Enemy/Core/EnemyData.h"
 #include "Animation/AnimMontage.h"
 #include "Enemy/Minion/MinionFormation.h"
+#include "Enemy/Minion/MinionCombatDirector.h"
 #include "Enemy/Minion/MinionParryResponse.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -217,8 +218,8 @@ bool AMinionEnemyCharacter::TryCover(AActor* _attacker, const AEnemyCharacterBas
 	}
 	if (stance) { KeepShield(); }
 
-	//強攻撃を続けて受けた盾は、既存のガード崩しに従う。
-	const bool broken = m_defense->RecordHeavyHit(_attacker, _heavy);
+	//味方をかばった一撃も盾への命中として数える。
+	const bool broken = stance ? m_defense->RecordShieldHit(_attacker, true) : m_defense->RecordHeavyHit(_attacker, _heavy);
 	const auto reply = broken ? EDefenseResult::GuardBreak : EDefenseResult::Guard;
 	m_defense->PublishResult(_attacker, reply);
 	m_hitFx->PlayShield(*shield, point, start);
@@ -316,6 +317,13 @@ const UStaticMeshComponent* AMinionEnemyCharacter::GetGuardShield() const
 //ガード、受け流し、回避の結果が出てから次の手を変える。
 float AMinionEnemyCharacter::GetActionWeightMultiplier(const FEnemyActionData& _action) const
 {
+	//盾で待った直後は、届く範囲の盾打ちを出しやすくする。
+	const double now = GetWorld()->GetTimeSeconds();
+	const bool justLowered = now >= m_shieldReleaseUntil && now - m_shieldReleaseUntil <= m_shieldCounterTime;
+	if (UsesShieldStance() && m_shieldReleaseUntil > 0. && justLowered && _action.m_actionId == m_shieldAttack)
+	{
+		return m_shieldCounterWeight;
+	}
 	if (!HasDefenseRead()) { return 1.f; }
 	const bool againstGuard = m_lastDefense == EDefenseResult::Guard && _action.m_kind == EEnemyAction::Heavy;
 	const bool avoided = m_lastDefense == EDefenseResult::Parry || m_lastDefense == EDefenseResult::Deflect ||
@@ -343,7 +351,11 @@ bool AMinionEnemyCharacter::IsActionAllowed(const FEnemyActionData& _action) con
 	//盾役は相手の連撃中に、構えを捨てて攻撃しない。
 	if (UsesShieldStance() && (_action.m_kind == EEnemyAction::Guard || IsShieldThreat())) { return false; }
 	if (!m_pullAction.IsNone() && _action.m_actionId == m_pullAction) { return m_role == EMinionRole::Shield; }
-	return _action.m_kind == EEnemyAction::Guard || _action.m_kind == EEnemyAction::Dodge || m_formation->HasTurn();
+	if (_action.m_kind == EEnemyAction::Guard || _action.m_kind == EEnemyAction::Dodge) { return true; }
+	if (!m_formation->HasTurn()) { return false; }
+	if (IsActing() || !IsValid(m_combatTarget)) { return true; }
+	const auto* director = GetWorld()->GetSubsystem<UMinionCombatDirector>();
+	return director->HasAttackRoom(*m_formation, *m_combatTarget);
 }
 
 //攻撃終了後の次の行動を準備する。

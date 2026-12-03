@@ -124,6 +124,14 @@ bool ABossShadow::IsRepositioning() const
 //本体のフェーズ2の攻撃を抽選候補にする。
 bool ABossShadow::IsActionAllowed(const FEnemyActionData& _action) const
 {
+	//本体と体が重なる間は攻撃を始めず、少し離れてから連携する。
+	const auto* boss = Cast<ABossEnemyCharacter>(GetOwner());
+	if (boss && boss->IsActing() && _action.m_damage > 0.f && !IsActing())
+	{
+		const float bodySpace = boss->GetCapsuleComponent()->GetScaledCapsuleRadius()
+			+ GetCapsuleComponent()->GetScaledCapsuleRadius();
+		if (GetSquaredDistanceTo(boss) < FMath::Square(bodySpace)) { return false; }
+	}
 	const auto* data = GetBossData();
 	if (m_join && m_actionSerial == 0 && !m_joinAction.IsNone() && _action.m_actionId != m_joinAction)
 	{

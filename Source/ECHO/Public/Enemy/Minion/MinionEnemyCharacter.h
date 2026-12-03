@@ -61,6 +61,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Shield Guard", meta = (ClampMin = "0"))
 	float m_shieldQuietTime = .6f;
 
+	//盾を下ろした後に盾打ちを狙う時間。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Shield Guard", meta = (ClampMin = "0"))
+	float m_shieldCounterTime = .9f;
+
+	//盾を下ろした直後の盾打ちの選ばれやすさ。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Shield Guard", meta = (ClampMin = "1"))
+	float m_shieldCounterWeight = 1.8f;
+
 	//盾専用の構えを使うか。
 	bool UsesShieldStance() const;
 

@@ -335,7 +335,7 @@ bool ABossEnemyCharacter::IsActionAllowed(const FEnemyActionData& _action) const
 	if (m_approach && !m_approach->HasDrawn()) { return false; }
 	if (_action.m_actionId == m_ultimateAction && !m_ultimateAction.IsNone())
 	{
-		const bool phaseReady = m_arrowAction.IsNone() || m_bossPhase == EBossPhase::PhaseTwo;
+		const bool phaseReady = m_bossPhase == EBossPhase::PhaseOne || m_bossPhase == EBossPhase::PhaseTwo;
 		return phaseReady && !IsA<ABossShadow>() && m_ultimateCharge >= 1.f;
 	}
 

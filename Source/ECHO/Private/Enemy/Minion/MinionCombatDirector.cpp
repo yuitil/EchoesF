@@ -87,6 +87,40 @@ bool UMinionCombatDirector::IsOrbitPointClear(const UMinionFormation& _member, c
 	return true;
 }
 
+//攻撃に入った時に立つ位置を、今の向きと武器の間合いから求める。
+static FVector AttackPoint(const AEnemyCharacterBase& _enemy, const AActor& _target)
+{
+	const FVector target = _target.GetActorLocation();
+	const FVector offset = _enemy.GetActorLocation() - target;
+	const float reach = FMath::Min(float(offset.Size2D()), _enemy.GetMeleeDistance());
+	return target + offset.GetSafeNormal2D() * reach;
+}
+
+//同じ相手だけでなく、近くの分身を狙う仲間とも攻撃位置を分ける。
+bool UMinionCombatDirector::HasAttackRoom(const UMinionFormation& _member, const AActor& _target) const
+{
+	const auto* enemy = _member.Enemy();
+	if (!enemy || enemy->m_stationary) { return true; }
+	const FVector point = AttackPoint(*enemy, _target);
+	for (const auto& item : m_members)
+	{
+		const auto* other = item.Get();
+		if (!other || other == &_member) { continue; }
+		const auto* ally = other->Enemy();
+		if (!ally || !ally->IsCombatActive() || ally->m_stationary) { continue; }
+		if (!other->m_hasTurn && !ally->IsActing()) { continue; }
+		if (FMath::Abs(ally->GetActorLocation().Z - enemy->GetActorLocation().Z) >= MinionCombatDirectorTuning::sameFloor) { continue; }
+
+		//近くで攻撃中の味方は現在位置で、接近中なら予定の間合いで調べる。
+		const auto* target = ally->m_combatTarget.Get();
+		const bool approaching = IsValid(target) && !ally->IsActing();
+		const FVector allyPoint = approaching ? AttackPoint(*ally, *target) : ally->GetActorLocation();
+		const float spacing = FMath::Max(_member.m_attackSpacing, other->m_attackSpacing);
+		if (FVector::DistSquared2D(point, allyPoint) < FMath::Square(spacing)) { return false; }
+	}
+	return true;
+}
+
 //集団戦を管理する対象に敵を登録する。
 void UMinionCombatDirector::Register(UMinionFormation* _member)
 {
@@ -306,6 +340,7 @@ void UMinionCombatDirector::Update()
 				continue;
 			}
 			if (!active.IsEmpty() && !counter && !member->m_allowSupport) { continue; }
+			if (!HasAttackRoom(*member, *target)) { continue; }
 
 			//加勢する場合は、先の敵と違う方向に隙があるか調べる。
 			if (!active.IsEmpty() && !counter)

@@ -10,6 +10,7 @@
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Player/CombatComponent.h"
 
@@ -319,6 +320,16 @@ bool UDefense::RecordHeavyHit(AActor* _attacker, bool _heavyAttack)
 	GetWorld()->GetTimerManager().SetTimer(
 		m_heavyTimer, this, &UDefense::ClearHeavyChain, timeout, false);
 	return false;
+}
+
+//プレイヤー本人の盾への命中だけを、攻撃の強さに関係なく数える。
+bool UDefense::RecordShieldHit(AActor* _attacker, bool _blocked)
+{
+	if (!IsValid(_attacker) || _attacker != UGameplayStatics::GetPlayerPawn(this, 0)) { return false; }
+	if (!_blocked) { return RecordHeavyHit(_attacker, false); }
+	if (m_lastShieldHitFrame == GFrameCounter) { return false; }
+	m_lastShieldHitFrame = GFrameCounter;
+	return RecordHeavyHit(_attacker, true);
 }
 
 //ガードを崩して無防備な時間を開始する。

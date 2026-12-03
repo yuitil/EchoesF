@@ -28,6 +28,9 @@ public:
     //命中した強攻撃を数え、設定回数で体勢を崩す。
     bool RecordHeavyHit(AActor* _attacker, bool _heavy);
 
+    //プレイヤー本人が盾に当てた攻撃を数える。
+    bool RecordShieldHit(AActor* _attacker, bool _blocked);
+
     //防御の結果を通知する。
     void PublishResult(AActor* _attacker, EDefenseResult _result);
 
@@ -133,6 +136,9 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type _reason) override;
 
 private:
+
+    //一振りが盾と味方の両方に届いた時の二重加算を防ぐ。
+    uint64 m_lastShieldHitFrame = MAX_uint64;
 
     //連続ガードを終える時刻。
     double m_guardEnd = 0.;
