@@ -4,6 +4,7 @@
 #include "Enemy/Audio/EnemyAudio.h"
 #include "Enemy/Animation/EnemySwing.h"
 #include "Enemy/AI/EnemyTargeting.h"
+#include "Enemy/Minion/MinionFormation.h"
 
 #include "Enemy/Core/EnemyTraversal.h"
 #include "Combat/GAS/CombatAbilitySystemComponent.h"
@@ -449,6 +450,11 @@ float AEnemyCharacterBase::TakeDamage(float _damage, const FDamageEvent& _damage
 
 	if (applied > 0.f && result != EDefenseResult::Guard)
 	{
+		//本人の一撃を受けた敵だけ、タンク分身から狙いを切り替える。
+		if (m_targeting->RetaliateAfterHit(attacker))
+		{
+			if (auto* group = FindComponentByClass<UMinionFormation>()) { group->Provoke(attacker); }
+		}
 
 		//ぶつかった場所の情報。
 		const FHitResult* hit = _damageEvent.IsOfType(FPointDamageEvent::ClassID) ? &static_cast<const FPointDamageEvent&>(_damageEvent).HitInfo : nullptr;

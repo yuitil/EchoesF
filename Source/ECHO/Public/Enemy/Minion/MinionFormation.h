@@ -54,6 +54,9 @@ public:
     //攻撃の順番を受け取った時刻。
     double m_granted = 0.;
 
+    //持ち場を離れて最後に攻撃していた時刻。
+    double m_lastAttackTime = 0.;
+
     //担当とは別に、一回だけ反撃する役か。
     bool m_counterTurn = false;
 
@@ -114,9 +117,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation", meta = (ClampMin = "200"))
     float m_radius = 450.f;
 
-    //相手の周囲を回る速さ。
+    //隊列が周回する速さ。仲間と揃えて使う。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation", meta = (ClampMin = "0", ClampMax = "45"))
     float m_orbitRate = 12.f;
+
+    //包囲中に仲間と離したい距離。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation|Movement", meta = (ClampMin = "80", Units = "cm"))
+    float m_slotSpacing = 155.f;
 
     //二体目が攻撃するまでの待ち時間。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Formation", meta = (ClampMin = "0.2"))
@@ -203,6 +210,11 @@ private:
     //相手に盾を向け、味方をかばう位置へ進む。
     void MoveShield(AAIController& _ai, AEnemyCharacterBase& _enemy);
 
+    //仲間の進路と重ならない、歩ける周回先を探す。
+    bool MoveToOrbitPoint(AAIController& _ai, AEnemyCharacterBase& _enemy, const FVector& _goal);
+
+    friend class UMinionCombatDirector;
+
 private:
 
     //攻撃されたため反撃する相手。
@@ -234,4 +246,7 @@ private:
 
     //次に周回の移動先を更新する時刻。
     double m_nextMove = 0.;
+
+    //歩いて向かっている周回先。停止したらこの場所を空ける。
+    TOptional<FVector> m_reservedPoint;
 };
