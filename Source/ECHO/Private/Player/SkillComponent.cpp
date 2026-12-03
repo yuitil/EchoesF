@@ -24,6 +24,7 @@
 #include "DrawDebugHelpers.h"
 #include "Camera/CameraShakeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "NiagaraSystem.h"
 
 static const FName SkillDashRootMotionName(TEXT("SkillDash"));
@@ -106,10 +107,16 @@ void USkillComponent::FinishSkill(float RecoveryTime)
 
 void USkillComponent::EndSkill()
 {
+	//最終奥義のモーションが残っていたら、ブレンドしながら止めて移動のアニメに戻す
+	//（残ったままだと、動けるのにモーションが続いて「滑って」見える）
+	if (m_State == ESkillState::Ultimate) StopUltimateMontage();
+	StopChargeShake(true);
+
 	GetWorld()->GetTimerManager().ClearTimer(m_StepTimer);
 	GetWorld()->GetTimerManager().ClearTimer(m_EndTimer);
 	SetComponentTickEnabled(false);
 	StopOverheadCamera();   //俯瞰カメラは Tick でゆっくり元に戻す
+	StopChargeCamera();     //引いたカメラも、なめらかに元へ戻す
 	SetPassThroughEnemies(false);
 	SetMoveSpeedRate(1.f);
 	FreezeCamera(false);
@@ -669,6 +676,8 @@ bool USkillComponent::StartCharge()
 
 	//足元のエフェクト（ためている間だけ出す）
 	SpawnChargeGroundEffect();
+	StartChargeShake();
+	StartChargeCamera();
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -679,11 +688,12 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UpdateOverheadCamera(DeltaTime);
 	UpdatePillarFall(DeltaTime);
+	UpdateChargeCamera(DeltaTime);
 
 	if (!IsCharging())
 	{
 		//カメラの切り替えも、光の柱も終わっていれば Tick を止める
-		if (m_CamBlendDir == 0 && m_PillarFallElapsed < 0.f) SetComponentTickEnabled(false);
+		if (m_CamBlendDir == 0 && m_PillarFallElapsed < 0.f && !m_bChargeCamActive) SetComponentTickEnabled(false);
 		return;
 	}
 
@@ -697,6 +707,7 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	const int32 MaxLevel = GetAffordableUltimateLevel();
 	const float Cap = FMath::Min(GetUltimateStockCost(MaxLevel) * PerStock, Owner->GetCurrentEnergy());
 	m_ChargeDrained = FMath::Min(m_ChargeDrained + PerStock / U.m_ChargeStepTime * DeltaTime, Cap);
+	UpdateChargeShake();
 
 	//段階は「減らした量」で決まる（例：1段=1本、2段=3本、3段=5本）
 	int32 NewLevel = 0;
@@ -709,6 +720,7 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		m_ChargeLevel = NewLevel;
 		UpdateChargeEffect();
+		SetChargeCameraLevel(m_ChargeLevel);
 		if (m_bDebugDraw) GEngine->AddOnScreenDebugMessage(-1, 1.f, FColor::Cyan,
 			FString::Printf(TEXT("Charge Lv %d"), m_ChargeLevel));
 	}
@@ -760,6 +772,7 @@ void USkillComponent::ReleaseCharge()
 	if (m_BeamFX.IsValid()) m_PillarFallElapsed = 0.f;
 
 	StopChargeGroundEffect();
+	StopChargeShake(true);   //ガタガタはすぐ止めて、振り下ろしの「ドン」を目立たせる
 
 	//1段もたまっていなければ何もせず終わり（ゲージは減らない）
 	//たまっていれば、ため中に減らした分（ゲージで見えていた分）をそのまま使う
@@ -820,6 +833,9 @@ void USkillComponent::Ultimate_Fire()
 	m_UltOrigin = Owner->GetActorLocation();
 	m_UltDir = Owner->GetActorForwardVector().GetSafeNormal2D();
 
+	//振り下ろした瞬間の振動「ドン」
+	PlayReleaseShake();
+
 	//ため中からの剣のエフェクトが残っていれば、そちらを使う（重ねて出さない）
 	if (L.BeamEffect && !m_BeamFX.IsValid())
 	{
@@ -842,13 +858,10 @@ void USkillComponent::Ultimate_Hit()
 {
 	const FUltimateLevelData& L = SkillData->Ultimate.Levels[m_UltLevel - 1];
 
-	if (DamageInWedge(m_UltOrigin, m_UltDir, L) > 0)
-	{
-		//ためた段数が多いほど強く揺らす
-		const int32 MaxLevel = SkillData->Ultimate.Levels.Num();
-		const float T = (MaxLevel > 1) ? float(m_UltLevel - 1) / float(MaxLevel - 1) : 1.f;
-		PlayImpactShake(FMath::Lerp(m_UltimateShakeMin, m_UltimateShakeMax, T));
-	}
+	DamageInWedge(m_UltOrigin, m_UltDir, L);
+
+	//多段ヒットは1ヒットごとに揺らす（強さは段階ごとにスキルデータで決める）
+	PlayImpactShake(L.m_HitShakeScale);
 
 	if (--m_UltHitsLeft > 0)
 	{
@@ -1053,5 +1066,187 @@ void USkillComponent::UpdatePillarFall(float DeltaTime)
 	if (UNiagaraComponent* FX = m_BeamFX.Get())
 	{
 		FX->SetRelativeLocationAndRotation(GetPillarLocation(Alpha), GetPillarRotation(Alpha));
+	}
+}
+
+// -----------------------------------------------------------------------
+// 最終奥義のカメラシェイクとモーション
+// -----------------------------------------------------------------------
+
+//ため中のガタガタ：ため始めに出して、Tick で強さを変え、離したら止める
+void USkillComponent::StartChargeShake()
+{
+	StopChargeShake(true);
+	if (!m_ChargeShake) return;
+
+	AActionCharacter* Owner = GetOwnerCharacter();
+	APlayerController* PC = Owner ? Cast<APlayerController>(Owner->GetController()) : nullptr;
+	if (PC && PC->PlayerCameraManager)
+	{
+		m_ChargeShakeInstance = PC->PlayerCameraManager->StartCameraShake(m_ChargeShake, m_ChargeShakeMin);
+	}
+}
+
+void USkillComponent::UpdateChargeShake()
+{
+	UCameraShakeBase* Shake = m_ChargeShakeInstance.Get();
+	const AActionCharacter* Owner = GetOwnerCharacter();
+	if (!Shake || !Owner || !SkillData) return;
+
+	const TArray<FUltimateLevelData>& Levels = SkillData->Ultimate.Levels;
+	const float PerStock = Owner->GetEnergyPerStock();
+
+	//「ひとつ前の段階の強さ」→「次の段階の強さ」を、たまった量でなめらかにつなぐ
+	//（ため始め → 1段目 → 2段目 → 3段目 と、ためるほど徐々に大きくなる）
+	float FromEnergy = 0.f;
+	float FromScale = m_ChargeShakeMin;
+	float Scale = FromScale;
+	for (int32 i = 0; i < Levels.Num(); ++i)
+	{
+		const float ToEnergy = GetUltimateStockCost(i + 1) * PerStock;
+		const float ToScale = Levels[i].m_ChargeShakeScale;
+
+		if (m_ChargeDrained < ToEnergy)
+		{
+			const float T = (ToEnergy > FromEnergy) ? (m_ChargeDrained - FromEnergy) / (ToEnergy - FromEnergy) : 1.f;
+			Scale = FMath::Lerp(FromScale, ToScale, FMath::Clamp(T, 0.f, 1.f));
+			break;
+		}
+
+		//この段階まではたまりきっている
+		FromEnergy = ToEnergy;
+		FromScale = ToScale;
+		Scale = ToScale;
+	}
+	Shake->ShakeScale = Scale;
+}
+
+void USkillComponent::StopChargeShake(bool bImmediately)
+{
+	UCameraShakeBase* Shake = m_ChargeShakeInstance.Get();
+	AActionCharacter* Owner = GetOwnerCharacter();
+	APlayerController* PC = Owner ? Cast<APlayerController>(Owner->GetController()) : nullptr;
+	if (Shake && PC && PC->PlayerCameraManager)
+	{
+		PC->PlayerCameraManager->StopCameraShake(Shake, bImmediately);
+	}
+	m_ChargeShakeInstance.Reset();
+}
+
+//放った瞬間の「ドン」：強さは段階ごとにスキルデータで決める
+void USkillComponent::PlayReleaseShake()
+{
+	if (!m_ReleaseShake || !SkillData) return;
+	if (!SkillData->Ultimate.Levels.IsValidIndex(m_UltLevel - 1)) return;
+
+	const float Scale = SkillData->Ultimate.Levels[m_UltLevel - 1].m_ReleaseShakeScale;
+	if (Scale <= 0.f) return;
+
+	AActionCharacter* Owner = GetOwnerCharacter();
+	if (APlayerController* PC = Owner ? Cast<APlayerController>(Owner->GetController()) : nullptr)
+	{
+		PC->ClientStartCameraShake(m_ReleaseShake, Scale);
+	}
+}
+
+//ため用モンタージュと、段階専用のモンタージュのどちらが流れていても止める
+void USkillComponent::StopUltimateMontage()
+{
+	AActionCharacter* Owner = GetOwnerCharacter();
+	UAnimInstance* Anim = (Owner && Owner->GetMesh()) ? Owner->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !SkillData) return;
+
+	const FUltimateData& U = SkillData->Ultimate;
+	if (U.ChargeMontage)
+	{
+		Anim->Montage_Stop(m_UltimateBlendOut, U.ChargeMontage);
+	}
+	if (U.Levels.IsValidIndex(m_UltLevel - 1) && U.Levels[m_UltLevel - 1].Montage)
+	{
+		Anim->Montage_Stop(m_UltimateBlendOut, U.Levels[m_UltLevel - 1].Montage);
+	}
+}
+
+// -----------------------------------------------------------------------
+// ため中のカメラ：段階が上がるたびに後ろへ引き、注視点を上げる
+// （放ったあとも技が終わるまでは引いたまま。終わったらなめらかに戻す）
+// -----------------------------------------------------------------------
+void USkillComponent::StartChargeCamera()
+{
+	AActionCharacter* Owner = GetOwnerCharacter();
+	USpringArmComponent* Boom = Owner ? Owner->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!Boom) return;
+
+	//戻っている途中にまたためたときは、元の値を取り直さない
+	//（引いたままの値を「元」として覚えてしまわないように）
+	if (!m_bChargeCamActive)
+	{
+		m_ChargeCamDefaultArm = Boom->TargetArmLength;
+		m_ChargeCamDefaultOffset = Boom->SocketOffset;
+		m_ChargeCamPull = 0.f;
+		m_ChargeCamLift = 0.f;
+	}
+	m_bChargeCamActive = true;
+	m_bChargeCamReturning = false;
+	m_ChargeCamTargetPull = 0.f;
+	m_ChargeCamTargetLift = 0.f;
+}
+
+void USkillComponent::SetChargeCameraLevel(int32 Level)
+{
+	if (!m_bChargeCamActive || m_bChargeCamReturning || !SkillData) return;
+
+	const TArray<FUltimateLevelData>& Levels = SkillData->Ultimate.Levels;
+	if (Levels.IsValidIndex(Level - 1))
+	{
+		m_ChargeCamTargetPull = Levels[Level - 1].m_CameraPullBack;
+		m_ChargeCamTargetLift = Levels[Level - 1].m_CameraLift;
+	}
+	else
+	{
+		m_ChargeCamTargetPull = 0.f;
+		m_ChargeCamTargetLift = 0.f;
+	}
+}
+
+void USkillComponent::StopChargeCamera()
+{
+	if (!m_bChargeCamActive) return;
+
+	m_bChargeCamReturning = true;
+	m_ChargeCamTargetPull = 0.f;
+	m_ChargeCamTargetLift = 0.f;
+	SetComponentTickEnabled(true);   //戻しきるまで Tick を回す
+}
+
+void USkillComponent::UpdateChargeCamera(float DeltaTime)
+{
+	if (!m_bChargeCamActive) return;
+
+	AActionCharacter* Owner = GetOwnerCharacter();
+	USpringArmComponent* Boom = Owner ? Owner->FindComponentByClass<USpringArmComponent>() : nullptr;
+	if (!Boom)
+	{
+		m_bChargeCamActive = false;
+		return;
+	}
+
+	//目標へなめらかに近づける（離れているほど速く、近づくとゆっくり）
+	m_ChargeCamPull = FMath::FInterpTo(m_ChargeCamPull, m_ChargeCamTargetPull, DeltaTime, m_ChargeCameraSpeed);
+	m_ChargeCamLift = FMath::FInterpTo(m_ChargeCamLift, m_ChargeCamTargetLift, DeltaTime, m_ChargeCameraSpeed);
+
+	Boom->TargetArmLength = m_ChargeCamDefaultArm + m_ChargeCamPull;
+	//上げる量はアームの先（SocketOffset）の Z で動かす
+	FVector Socket = Boom->SocketOffset;
+	Socket.Z = m_ChargeCamDefaultOffset.Z + m_ChargeCamLift;
+	Boom->SocketOffset = Socket;
+
+	//戻しきったら、元の値にぴったり戻して終わり
+	if (m_bChargeCamReturning && m_ChargeCamPull < 1.f && m_ChargeCamLift < 1.f)
+	{
+		Boom->TargetArmLength = m_ChargeCamDefaultArm;
+		Boom->TargetOffset = m_ChargeCamDefaultOffset;
+		m_bChargeCamActive = false;
+		m_bChargeCamReturning = false;
 	}
 }

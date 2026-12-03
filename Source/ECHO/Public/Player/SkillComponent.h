@@ -91,12 +91,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Skill|CameraShake", meta = (ClampMin = "0"))
 	float m_TempestFinishShake = 1.f;
 
-	//エクスカリバー（1段ため／最大までため）
-	UPROPERTY(EditAnywhere, Category = "Skill|CameraShake", meta = (ClampMin = "0"))
-	float m_UltimateShakeMin = 0.5f;
 
+	//ため中にずっと揺らす（ガタガタ）。Duration 0（終わらない）のシェイクを入れる
+	UPROPERTY(EditAnywhere, Category = "Skill|CameraShake")
+	TSubclassOf<UCameraShakeBase> m_ChargeShake;
+
+	//ため始め（まだ1段もたまっていないとき）のガタガタの強さ
 	UPROPERTY(EditAnywhere, Category = "Skill|CameraShake", meta = (ClampMin = "0"))
-	float m_UltimateShakeMax = 1.3f;
+	float m_ChargeShakeMin = 0.15f;
+
+	//放った瞬間の「ドン」
+	UPROPERTY(EditAnywhere, Category = "Skill|CameraShake")
+	TSubclassOf<UCameraShakeBase> m_ReleaseShake;
+
+	//最終奥義が終わるとき、モーションを何秒かけて移動のアニメに戻すか
+	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate", meta = (ClampMin = "0"))
+	float m_UltimateBlendOut = 0.25f;
+
+	//ため中のカメラが、段階に合わせて引く／元に戻るときの速さ（大きいほど速い）
+	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate", meta = (ClampMin = "0.1"))
+	float m_ChargeCameraSpeed = 4.f;
 
 private:
 	ESkillState m_State = ESkillState::None;
@@ -138,6 +152,17 @@ private:
 	TWeakObjectPtr<UNiagaraComponent> m_ChargeGroundFX;  //ため中の足元のエフェクト
 	TWeakObjectPtr<UNiagaraComponent> m_BeamFX;          //放ったあと倒している光の柱
 	FTimerHandle m_BeamTimer;
+	TWeakObjectPtr<UCameraShakeBase> m_ChargeShakeInstance;   //ため中に揺らしているシェイク
+
+	// --- ため中のカメラ（段階ごとに引く） ---
+	bool m_bChargeCamActive = false;      //引いている、または戻している最中
+	bool m_bChargeCamReturning = false;   //元に戻している最中
+	float m_ChargeCamDefaultArm = 0.f;    //引く前の距離
+	FVector m_ChargeCamDefaultOffset = FVector::ZeroVector;   //引く前の注視点
+	float m_ChargeCamPull = 0.f;          //今どれだけ引いているか
+	float m_ChargeCamLift = 0.f;          //今どれだけ上げているか
+	float m_ChargeCamTargetPull = 0.f;    //目標
+	float m_ChargeCamTargetLift = 0.f;
 
 	// --- 共通 ---
 	bool m_bHovering = false;                         //空中で発動したので重力を止めている
@@ -176,6 +201,15 @@ private:
 	void ClearChargeEffect();
 	void StopChargeGroundEffect();
 	void StopBeamEffect();
+	void StartChargeShake();                     //ため中のガタガタを始める
+	void UpdateChargeShake();                    //たまった量で強さを変える
+	void StopChargeShake(bool bImmediately);     //ガタガタを止める
+	void PlayReleaseShake();                     //放った瞬間の「ドン」
+	void StopUltimateMontage();                  //最終奥義のモーションを止めて移動のアニメに戻す
+	void StartChargeCamera();                    //ため始め：今のカメラを覚える
+	void SetChargeCameraLevel(int32 Level);      //段階が上がったら、その段階の引きへ
+	void StopChargeCamera();                     //技が終わったら、元へ戻し始める
+	void UpdateChargeCamera(float DeltaTime);    //毎フレーム、なめらかに近づける
 	void SpawnChargeGroundEffect();                                   //足元のエフェクトを出す
 	UNiagaraComponent* SpawnPillar(UNiagaraSystem* Effect, float FallAlpha);  //光の柱を足元に出す
 	FQuat GetPillarRotation(float FallAlpha) const;                   //0=立っている、1=倒れきった
