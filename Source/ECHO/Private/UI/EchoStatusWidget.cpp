@@ -252,6 +252,7 @@ void UEchoStatusWidget::UpdateGhostIcons(float DeltaTime)
 
 		//状態ごとの見た目
 		float Percent = 1.f;
+		float Drain = 0.f;   //1 = 時計回りに欠けていく（寿命）、0 = 時計回りにたまる（リキャスト）
 		FLinearColor RingColor = m_RingReadyColor;
 		FLinearColor IconTint = FLinearColor::White;
 		float Opacity = 1.f;
@@ -260,6 +261,7 @@ void UEchoStatusWidget::UpdateGhostIcons(float DeltaTime)
 		{
 			//召喚中：リングが残り寿命
 			Percent = Life;
+			Drain = 1.f;
 			RingColor = m_RingLifeColor;
 
 			if (GM->IsDismissPending(i))
@@ -303,6 +305,7 @@ void UEchoStatusWidget::UpdateGhostIcons(float DeltaTime)
 		if (UMaterialInstanceDynamic* MID = m_RingMIDs[i])
 		{
 			MID->SetScalarParameterValue(TEXT("Percent"), Percent);
+			MID->SetScalarParameterValue(TEXT("Drain"), Drain);
 			MID->SetVectorParameterValue(TEXT("RingColor"), RingColor);
 		}
 	}

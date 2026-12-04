@@ -13,6 +13,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/DamageEvents.h"
 #include "TimerManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 AGhostCharacter::AGhostCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UActionMovementComponent>(
@@ -40,6 +41,17 @@ AGhostCharacter::AGhostCharacter(const FObjectInitializer& ObjectInitializer)
 	WeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMesh"));
 	WeaponMesh->SetupAttachment(GetMesh(), TEXT("WeaponSocket"));
 	WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AGhostCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	//寿命の状態の変化を受け取る（点滅のため）
+	if (EnemyComponent)
+	{
+		EnemyComponent->OnStateChanged.AddDynamic(this, &AGhostCharacter::HandleLifecycleChanged);
+	}
 }
 
 void AGhostCharacter::InitializeGhost(const TArray<FGhostActionData>& Snapshot, const UGhostTypeData* Type)
@@ -109,6 +121,12 @@ void AGhostCharacter::OnCorrupted()
 float AGhostCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 	AController* EventInstigator, AActor* DamageCauser)
 {
+	//役割ごとの反応（アーチャーは逃げる）
+	if (UGhostRoleComponent* RoleComp = FindComponentByClass<UGhostRoleComponent>())
+	{
+		RoleComp->OnDamaged(DamageAmount, DamageCauser);
+	}
+
 	//縮まない種類は、攻撃を受けても何も起きない
 	if (m_DamageToLife <= 0.f || !EnemyComponent) return 0.f;
 
@@ -117,4 +135,83 @@ float AGhostCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damage
 	//ダメージぶん寿命を縮める（尽きたらその場で消える）
 	EnemyComponent->ReduceLife(Actual * m_DamageToLife);
 	return Actual;
+}
+
+// -----------------------------------------------------------------------
+// 消えそうなときの点滅（UI のアイコンの点滅と同じタイミングで始まる）
+// -----------------------------------------------------------------------
+void AGhostCharacter::HandleLifecycleChanged(EGhostLifecycleState NewState)
+{
+	if (NewState == EGhostLifecycleState::Warning)
+	{
+		if (!GetWorldTimerManager().IsTimerActive(m_BlinkTimer))
+		{
+			BlinkStep();
+		}
+	}
+	else
+	{
+		StopBlink();
+	}
+}
+
+void AGhostCharacter::BlinkStep()
+{
+	m_bBlinkFaint = !m_bBlinkFaint;
+	SetBlinkFaint(m_bBlinkFaint);
+
+	//残り時間が減るほど速く点滅する（1 = Warning になった瞬間、0 = 消える直前）
+	float Ratio = 0.f;
+	if (EnemyComponent && EnemyComponent->m_WarningThreshold > 0.f)
+	{
+		Ratio = FMath::Clamp(EnemyComponent->GetRemainingTime() / EnemyComponent->m_WarningThreshold, 0.f, 1.f);
+	}
+	const float Interval = FMath::Lerp(m_WarningBlinkFast, m_WarningBlinkSlow, Ratio);
+
+	GetWorldTimerManager().SetTimer(m_BlinkTimer, this, &AGhostCharacter::BlinkStep, Interval, false);
+}
+
+void AGhostCharacter::StopBlink()
+{
+	GetWorldTimerManager().ClearTimer(m_BlinkTimer);
+	if (m_bBlinkFaint)
+	{
+		m_bBlinkFaint = false;
+		SetBlinkFaint(false);
+	}
+}
+
+void AGhostCharacter::SetBlinkFaint(bool bFaint)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp) return;
+
+	const float Alpha = bFaint ? m_WarningFaintAlpha : 1.f;
+
+	//体：マテリアルの BlinkAlpha（不透明度にかけてある）を変える
+	MeshComp->SetScalarParameterValueOnMaterials(TEXT("BlinkAlpha"), Alpha);
+
+	//光る縁取り（オーバーレイ）も同じ割合で弱める
+	//最初の1回だけ、値を変えられるインスタンスに差し替えて、元の強さを覚えておく
+	if (!m_OverlayMID)
+	{
+		if (UMaterialInterface* Overlay = MeshComp->GetOverlayMaterial())
+		{
+			m_OverlayMID = UMaterialInstanceDynamic::Create(Overlay, this);
+			m_BaseRimIntensity = m_OverlayMID->K2_GetScalarParameterValue(TEXT("RimIntensity"));
+			m_BaseLineIntensity = m_OverlayMID->K2_GetScalarParameterValue(TEXT("LineIntensity"));
+			MeshComp->SetOverlayMaterial(m_OverlayMID);
+		}
+	}
+	if (m_OverlayMID)
+	{
+		m_OverlayMID->SetScalarParameterValue(TEXT("RimIntensity"), m_BaseRimIntensity * Alpha);
+		m_OverlayMID->SetScalarParameterValue(TEXT("LineIntensity"), m_BaseLineIntensity * Alpha);
+	}
+
+	//剣は不透明のマテリアルで薄くできないので、薄いときは隠す
+	if (WeaponMesh)
+	{
+		WeaponMesh->SetVisibility(!bFaint);
+	}
 }

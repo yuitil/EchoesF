@@ -16,6 +16,7 @@ class UMaterialInterface;
 class UStaticMeshComponent;
 class UGhostTypeData;
 class UBehaviorTree;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class ECHO_API AGhostCharacter : public ACharacter
@@ -48,7 +49,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ghost|Visual")
 	UMaterialInterface* EnemyMaterial = nullptr;
 
+	//消えそう（Warning）なときの点滅の間隔：残り時間が多いとき → 消える直前（だんだん速くなる）
+	UPROPERTY(EditDefaultsOnly, Category = "Ghost|Visual", meta = (ClampMin = "0.02"))
+	float m_WarningBlinkSlow = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Ghost|Visual", meta = (ClampMin = "0.02"))
+	float m_WarningBlinkFast = 0.07f;
+
+	//点滅で薄くなるときの濃さ（0 = 見えない、1 = 普通）
+	//体のマテリアルの BlinkAlpha と、光る縁取りの強さにかける
+	UPROPERTY(EditDefaultsOnly, Category = "Ghost|Visual", meta = (ClampMin = "0", ClampMax = "1"))
+	float m_WarningFaintAlpha = 0.25f;
+
 protected:
+	virtual void BeginPlay() override;
+
 	//手に持たせる剣のメッシュ
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	UStaticMeshComponent* WeaponMesh;
@@ -64,4 +79,25 @@ private:
 
 	//立ち回りの BT を始める
 	void StartAI();
+
+	//消えそうなときの点滅
+	FTimerHandle m_BlinkTimer;
+
+	bool m_bBlinkFaint = false;   //今、薄くなっているか
+
+	//光る縁取り（オーバーレイ）の強さを変えるためのインスタンスと、元の強さ
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> m_OverlayMID;
+	float m_BaseRimIntensity = 0.f;
+	float m_BaseLineIntensity = 0.f;
+
+	//寿命の状態が変わったとき（Warning になったら点滅を始め、それ以外なら止める）
+	UFUNCTION()
+	void HandleLifecycleChanged(EGhostLifecycleState NewState);
+
+	//表示と非表示を切り替えて、次の切り替えを予約する
+	void BlinkStep();
+	void StopBlink();
+
+	void SetBlinkFaint(bool bFaint);   //薄くする／普通に戻す
 };
