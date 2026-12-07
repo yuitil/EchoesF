@@ -26,14 +26,8 @@ void UEnemyAfterimageTrail::Start(bool _allowStill, float _duration)
 //通知から残像を終了する。
 void UEnemyAfterimageTrail::Stop()
 {
+	//出し終えた残像は、それぞれの寿命で薄くなる。
 	m_active = false;
-
-	//次の動作へ前の残像を持ち越さない。
-	for (auto& image : m_images)
-	{
-		if (image.IsValid()) { image->Destroy(); }
-	}
-	m_images.Empty();
 }
 
 //表示した残像を終了時に片付ける。

@@ -351,6 +351,8 @@ void UMinionFormation::MoveShield(AAIController& _ai, AEnemyCharacterBase& _enem
 	const FVector threat = m_target->GetActorLocation();
 	const float stop = MinionFormationTuning::stopRange;
 	const float reach = _enemy.GetMeleeDistance();
+	const auto* shield = Cast<AMinionEnemyCharacter>(&_enemy);
+	const float shieldDist = shield ? shield->GetShieldStopDist(*m_target) : 0.f;
 	auto* director = GetWorld()->GetSubsystem<UMinionCombatDirector>();
 	const auto* ally = director->FindCoverAlly(_enemy, m_target.Get(), m_coverRange);
 	if (ally)
@@ -361,9 +363,10 @@ void UMinionFormation::MoveShield(AAIController& _ai, AEnemyCharacterBase& _enem
 		const float body = _enemy.GetCapsuleComponent()->GetScaledCapsuleRadius();
 		const float allyBody = ally->GetCapsuleComponent()->GetScaledCapsuleRadius();
 		const float lead = FMath::Max(m_coverLead, body + allyBody);
-		if (gap > lead + body)
+		const float minimum = FMath::Max(body, shieldDist);
+		if (gap > lead + minimum)
 		{
-			const float offset = FMath::Clamp(gap - lead, body, reach);
+			const float offset = FMath::Clamp(gap - lead, minimum, FMath::Max(minimum, reach));
 			FVector goal = threat + line.GetSafeNormal2D() * offset;
 			goal.Z = ally->GetNavAgentLocation().Z;
 			const auto result = _ai.MoveToLocation(goal, stop, false, true, true, true, nullptr, false);
@@ -372,10 +375,10 @@ void UMinionFormation::MoveShield(AAIController& _ai, AEnemyCharacterBase& _enem
 	}
 
 	//間に入れない時は剣の届く位置まで前進し、近ければその場で構える。
-	if (FVector::DistSquared2D(start, threat) <= FMath::Square(reach))
+	if (FVector::DistSquared2D(start, threat) <= FMath::Square(FMath::Max(reach, shieldDist)))
 	{
 		_ai.StopMovement();
 		return;
 	}
-	_ai.MoveToActor(m_target.Get(), FMath::Max(stop, reach - stop), false);
+	_ai.MoveToActor(m_target.Get(), FMath::Max3(stop, reach - stop, shieldDist), false);
 }

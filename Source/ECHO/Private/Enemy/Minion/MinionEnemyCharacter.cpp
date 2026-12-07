@@ -8,6 +8,7 @@
 #include "Enemy/Minion/MinionFormation.h"
 #include "Enemy/Minion/MinionCombatDirector.h"
 #include "Enemy/Minion/MinionParryResponse.h"
+#include "Enemy/Minion/TerraShieldBody.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -35,6 +36,9 @@ AMinionEnemyCharacter::AMinionEnemyCharacter()
 	m_shield = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RoleShield"));
 	m_shield->SetupAttachment(GetMesh());
 	m_shield->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	//盾の骨が動いた後に、盾役の間合いを更新する。
+	m_shieldBody = CreateDefaultSubobject<UTerraShieldBody>(TEXT("ShieldBody"));
 
 	//不要な敵では無効のまま。PrimeのBPだけで有効にする。
 	m_leftHand = CreateDefaultSubobject<USphereComponent>(TEXT("LeftHandHit"));
@@ -64,6 +68,7 @@ void AMinionEnemyCharacter::BeginPlay()
 		{
 			GetMesh()->HideBoneByName(m_hiddenShieldWeapon, PBO_None);
 		}
+		SetupShieldBody();
 	}
 	m_leftHand->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, m_leftBone);
 	m_rightHand->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, m_rightBone);

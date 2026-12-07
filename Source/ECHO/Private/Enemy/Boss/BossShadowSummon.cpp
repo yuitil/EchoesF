@@ -177,7 +177,7 @@ void UBossShadowSummon::TickComponent(float _delta, ELevelTick _type, FActorComp
 			target = ghost;
 		}
 	}
-	if (TryStep(*boss, now)) { m_spawnState = TEXT("Swapping"); return; }
+	if (TryStep(*boss, now)) { return; }
 
 	//交代が不要なら、影の一撃に少し遅れて続く。
 	if (TryEcho(*boss, now)) { m_spawnState = TEXT("FollowingShadow"); return; }

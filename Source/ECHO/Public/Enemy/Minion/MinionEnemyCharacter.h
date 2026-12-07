@@ -4,6 +4,7 @@
 #include "MinionEnemyCharacter.generated.h"
 class UMinionFormation;
 class UMinionParryResponse;
+class UTerraShieldBody;
 class USphereComponent;
 class UStaticMeshComponent;
 
@@ -36,6 +37,21 @@ public:
 	//盾の形とマテリアルはBPで指定する。
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Role")
 	TObjectPtr<UStaticMeshComponent> m_shield;
+
+	//盾が近づきすぎた時に、盾役が距離を取る。
+	UPROPERTY(EditAnywhere, Category = "Enemy|Shield Guard")
+	bool m_keepShieldDistance = false;
+
+	//盾の縁とプレイヤーの体の間に残す幅。
+	UPROPERTY(EditAnywhere, Category = "Enemy|Shield Guard", meta = (ClampMin = "0", Units = "cm"))
+	float m_shieldGap = 3.f;
+
+	//盾の構えが変わった時に間隔を戻す速さ。
+	UPROPERTY(EditAnywhere, Category = "Enemy|Shield Guard", meta = (ClampMin = "0", Units = "cm/s"))
+	float m_shieldSpaceSpeed = 900.f;
+
+	//盾の前で移動を止めるのに必要な間合い。
+	float GetShieldStopDist(const AActor& _target) const;
 
 	//盾を持つ手の骨。
 	UPROPERTY(EditAnywhere, Category = "Enemy|Role")
@@ -256,6 +272,17 @@ private:
 
 	//相手の攻撃に合わせて盾を構え、隙ができたら下ろす。
 	void UpdateShield();
+
+	//盾の骨が動いた後で間合いを調べるようにする。
+	void SetupShieldBody();
+
+	//構えや被弾で盾が動いた時も、体との間隔を確保する。
+	void UpdateShieldBody(float _delta);
+	friend class UTerraShieldBody;
+
+	//盾の間合いを更新する部品。
+	UPROPERTY(VisibleAnywhere, Category = "Enemy|Shield Guard")
+	TObjectPtr<UTerraShieldBody> m_shieldBody;
 
 	//攻撃と移動を止め、盾を構える。
 	void RaiseShield();

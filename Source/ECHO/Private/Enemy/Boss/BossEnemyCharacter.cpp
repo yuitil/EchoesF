@@ -22,6 +22,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "Player/ActionCharacter.h"
@@ -119,6 +120,20 @@ void ABossEnemyCharacter::BeginIntro()
 	}
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
+	if (m_introShade && m_introShadeTime > 0.f)
+	{
+		//生成用の鎧が揃った次のフレームに残像を重ねる。
+		m_introShadeTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ABossEnemyCharacter::BeginIntroShade);
+	}
+
+	//登場シーンの足元に、BPで選んだ煙を出す。
+	if (m_introEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		const float halfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector feet = GetActorLocation() - FVector::UpVector * halfHeight;
+		const FVector scale(m_introEffectScale);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, m_introEffect, feet, GetActorRotation(), scale);
+	}
 }
 
 //演出が終わったら、歩行と戦闘の判断を戻す。
@@ -126,6 +141,7 @@ void ABossEnemyCharacter::EndIntro()
 {
 	if (!m_intro) { return; }
 	m_intro = false;
+	EndIntroShade();
 	if (m_state != EEnemyState::Suspended) { return; }
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	SetState(EEnemyState::Alive);
@@ -439,6 +455,7 @@ void ABossEnemyCharacter::ResetEncounter()
 //終了時にタイマーや登録を解除する。
 void ABossEnemyCharacter::EndPlay(const EEndPlayReason::Type _reason)
 {
+	EndIntroShade();
 	GetWorld()->GetTimerManager().ClearTimer(m_transitionTimer);
 	if (GetWorld() && m_spawnHandle.IsValid())
 	{
@@ -466,7 +483,11 @@ float ABossEnemyCharacter::TakeDamage(float _damage, const FDamageEvent& _event,
 {
 	//致命傷によるフェーズ切り替えでは体勢を減らさない。
 	const EBossPhase phase = m_bossPhase;
-	const float taken = Super::TakeDamage(_damage * FMath::Clamp(m_takenScale, .1f, 2.f), _event, _instigator, _causer);
+
+	//崩れた後の追撃は、通常時よりHPを削りやすくする。
+	float scale = FMath::Clamp(m_takenScale, .1f, 2.f);
+	if (m_defense->m_bGuardBroken) { scale *= FMath::Clamp(m_brokenDamageScale, 1.f, 2.f); }
+	const float taken = Super::TakeDamage(_damage * scale, _event, _instigator, _causer);
 	if (taken > 0.f && phase == m_bossPhase && IsCombatActive()) { m_posture->Hit(taken); }
 	return taken;
 }
