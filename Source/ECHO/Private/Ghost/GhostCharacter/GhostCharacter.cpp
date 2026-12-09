@@ -183,26 +183,33 @@ void AGhostCharacter::StopBlink()
 
 void AGhostCharacter::SetBlinkFaint(bool bFaint)
 {
-	USkeletalMeshComponent* MeshComp = GetMesh();
-	if (!MeshComp) return;
-
 	const float Alpha = bFaint ? m_WarningFaintAlpha : 1.f;
 
-	//体：マテリアルの BlinkAlpha（不透明度にかけてある）を変える
-	MeshComp->SetScalarParameterValueOnMaterials(TEXT("BlinkAlpha"), Alpha);
+	//見えている体は BP で足した Body / Guard_head なので、付いているスケルタルメッシュ全部に行う
+	TArray<USkeletalMeshComponent*> Meshes;
+	GetComponents<USkeletalMeshComponent>(Meshes);
 
-	//光る縁取り（オーバーレイ）も同じ割合で弱める
-	//最初の1回だけ、値を変えられるインスタンスに差し替えて、元の強さを覚えておく
-	if (!m_OverlayMID)
+	for (USkeletalMeshComponent* MeshComp : Meshes)
 	{
-		if (UMaterialInterface* Overlay = MeshComp->GetOverlayMaterial())
+		//体：マテリアルの BlinkAlpha（不透明度にかけてある）を変える（BlinkAlpha がないマテリアルには何もしない）
+		MeshComp->SetScalarParameterValueOnMaterials(TEXT("BlinkAlpha"), Alpha);
+
+		//光る縁取り（オーバーレイ）：最初の1回だけ値を変えられるインスタンスを作り、同じものを全部のメッシュに使う
+		UMaterialInterface* Overlay = MeshComp->GetOverlayMaterial();
+		if (!Overlay) continue;
+
+		if (!m_OverlayMID)
 		{
 			m_OverlayMID = UMaterialInstanceDynamic::Create(Overlay, this);
 			m_BaseRimIntensity = m_OverlayMID->K2_GetScalarParameterValue(TEXT("RimIntensity"));
 			m_BaseLineIntensity = m_OverlayMID->K2_GetScalarParameterValue(TEXT("LineIntensity"));
+		}
+		if (Overlay != m_OverlayMID)
+		{
 			MeshComp->SetOverlayMaterial(m_OverlayMID);
 		}
 	}
+
 	if (m_OverlayMID)
 	{
 		m_OverlayMID->SetScalarParameterValue(TEXT("RimIntensity"), m_BaseRimIntensity * Alpha);

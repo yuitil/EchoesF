@@ -149,6 +149,7 @@ private:
 	TWeakObjectPtr<UNiagaraComponent> m_ChargeFX;   //ため中の光の柱
 
 	TWeakObjectPtr<UNiagaraComponent> m_ChargeGroundFX;  //ため中の足元のエフェクト
+	TWeakObjectPtr<UNiagaraComponent> m_FadingGroundFX;  //差し替えで消えかけている前の段階の地面のエフェクト
 	TWeakObjectPtr<UNiagaraComponent> m_BeamFX;          //放ったあと倒している光の柱
 	FTimerHandle m_BeamTimer;
 	TWeakObjectPtr<UCameraShakeBase> m_ChargeShakeInstance;   //ため中に揺らしているシェイク
@@ -210,6 +211,9 @@ private:
 	void StopChargeCamera();                     //技が終わったら、元へ戻し始める
 	void UpdateChargeCamera(float DeltaTime);    //毎フレーム、なめらかに近づける
 	void SpawnChargeGroundEffect();                                   //足元のエフェクトを出す
+	void UpdateChargeGroundEffect();                                  //段階が上がったら、地面のエフェクトを差し替える
+	UNiagaraComponent* SpawnGroundEffect(UNiagaraSystem* Effect);     //地面のエフェクトを足元に出す
+
 	UNiagaraComponent* SpawnPillar(UNiagaraSystem* Effect, float FallAlpha);  //光の柱を足元に出す
 	FQuat GetPillarRotation(float FallAlpha) const;                   //0=立っている、1=倒れきった
 	FVector GetPillarLocation(float FallAlpha) const;                 //0=立っている位置、1=倒れきった位置

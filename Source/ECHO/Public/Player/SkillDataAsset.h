@@ -186,6 +186,10 @@ struct FUltimateLevelData
 	UPROPERTY(EditAnywhere, Category = "Ultimate")
 	TObjectPtr<UNiagaraSystem> ChargeEffect;
 
+	//この段階になったときの、地面のエフェクト（空なら、前の段階のエフェクトのまま）
+	UPROPERTY(EditAnywhere, Category = "Ultimate")
+	TObjectPtr<UNiagaraSystem> GroundEffect;
+
 	//放った瞬間の光の斬撃エフェクト（キャラの位置・向きに出す）
 	UPROPERTY(EditAnywhere, Category = "Ultimate")
 	TObjectPtr<UNiagaraSystem> BeamEffect;
