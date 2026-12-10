@@ -18,6 +18,9 @@
 #include "Player/ComboDataAsset.h"
 #include "Sound/SoundBase.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/ForceFeedbackEffect.h"
+#include "Camera/CameraShakeBase.h"
 
 static const FName LungeRootMotionName(TEXT("AttackLunge"));
 
@@ -418,6 +421,8 @@ void UCombatComponent::CheckHit()
 	{
 		StartHitStop(HitThisCheck, Step.m_HitStopTime);
 
+		PlayHitFeedback(Step);
+
 		//何体に当たっても音は1回だけ
 		if (Step.HitSound)
 		{
@@ -535,7 +540,8 @@ void UCombatComponent::ExecuteDodge(const FVector& OverrideDirection)
 	FVector DodgeDirection = OverrideDirection;
 	if (DodgeDirection.IsNearlyZero()) DodgeDirection = m_DesiredDirection;
 	if (DodgeDirection.IsNearlyZero()) DodgeDirection = MoveComp->GetLastInputVector();
-	if (DodgeDirection.IsNearlyZero())
+	const bool bNoInput = DodgeDirection.IsNearlyZero();
+	if (bNoInput)
 	{
 		const FVector Forward = OwnerCharacter->GetActorForwardVector();
 		DodgeDirection = m_bBackstepWhenNoInput ? -Forward : Forward;
@@ -555,7 +561,7 @@ void UCombatComponent::ExecuteDodge(const FVector& OverrideDirection)
 	m_bIsDodging = true;
 
 	//ローリング：モーションの動きで移動する（距離はモーション × 倍率で一定）
-	if (bUseDodgeMontage && StartDodgeMontage(OwnerCharacter, MoveComp, DodgeDirection)) return;
+	if (bUseDodgeMontage && StartDodgeMontage(OwnerCharacter, MoveComp, DodgeDirection, bNoInput)) return;
 
 	//従来の回避：重力を止めて押し出す（分身用）
 	MoveComp->StartDodge(DodgeDirection, m_DodgeForce);
@@ -585,31 +591,35 @@ void UCombatComponent::EndDodge()
 // -----------------------------------------------------------------------
 // ローリング回避
 // -----------------------------------------------------------------------
-bool UCombatComponent::StartDodgeMontage(ACharacter* Owner, UActionMovementComponent* MoveComp, const FVector& Dir)
+bool UCombatComponent::StartDodgeMontage(ACharacter* Owner, UActionMovementComponent* MoveComp, const FVector& Dir, bool bNoInput)
 {
 	UAnimInstance* Anim = Owner->GetMesh() ? Owner->GetMesh()->GetAnimInstance() : nullptr;
 	if (!Anim) return false;
 
 	int32 Index = 0;
-	if (IsOwnerLockedOn())
+	if (IsOwnerLockedOn() || bNoInput)
 	{
 		//ロックオン中：敵の方を向いたまま、入力方向に合ったローリング
+		//入力なし：振り向かず、今の向きのままバックステップ（[4] 後ろのモーション）
 		Index = GetDodgeIndex(Owner->GetActorForwardVector(), Dir);
 	}
 	else
 	{
-		//ロックオン外：入力方向を向いて前ローリング
+		//ロックオン外で入力あり：入力方向を向いて前ローリング
 		Owner->SetActorRotation(Dir.Rotation());
 	}
 
-	//その方向のモーションがなければ前ローリングで代用
-	UAnimMontage* Montage = (m_DodgeMontages.IsValidIndex(Index) && m_DodgeMontages[Index])
-		? m_DodgeMontages[Index].Get() : m_DodgeMontages[0].Get();
+	//その方向のモーションがなければ前ローリングで代用（距離の倍率も前のものを使う）
+	if (!m_DodgeMontages.IsValidIndex(Index) || !m_DodgeMontages[Index]) Index = 0;
+	UAnimMontage* Montage = m_DodgeMontages[Index].Get();
 	if (!Montage) return false;
+
+	//方向ごとの距離の倍率（斜めだけ遠くまで転がるモーションなどをそろえる）
+	const float DirScale = m_DodgeDirectionScales.IsValidIndex(Index) ? m_DodgeDirectionScales[Index] : 1.f;
 
 	//走っていた勢いを消してから、モーションの動きだけで進む
 	MoveComp->StopMovementImmediately();
-	Owner->SetAnimRootMotionTranslationScale(m_DodgeDistanceScale);
+	Owner->SetAnimRootMotionTranslationScale(m_DodgeDistanceScale * DirScale);
 
 	if (Anim->Montage_Play(Montage, m_DodgePlayRate) <= 0.f)
 	{
@@ -763,6 +773,27 @@ void UCombatComponent::EndHitStop()
 		if (Actor.IsValid()) Actor->CustomTimeDilation = 1.f;
 	}
 	m_HitStopActors.Reset();
+}
+
+//当たったときのカメラシェイクと振動
+void UCombatComponent::PlayHitFeedback(const FComboStepData& Step)
+{
+	//プレイヤーのときだけ（分身の攻撃で、カメラやコントローラーを揺らさない）
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC) return;
+
+	if (m_AttackHitShake && Step.m_HitShakeScale > 0.f)
+	{
+		PC->ClientStartCameraShake(m_AttackHitShake, Step.m_HitShakeScale);
+	}
+
+	if (Step.HitForceFeedback)
+	{
+		FForceFeedbackParameters Params;
+		Params.bIgnoreTimeDilation = true;   //ヒットストップやジャスト回避のスローでも、同じ長さで振動させる
+		PC->ClientPlayForceFeedback(Step.HitForceFeedback, Params);
+	}
 }
 
 void UCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
