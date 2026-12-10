@@ -720,6 +720,7 @@ void USkillComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		m_ChargeLevel = NewLevel;
 		UpdateChargeEffect();
+		UpdateChargeGroundEffect();
 		SetChargeCameraLevel(m_ChargeLevel);
 		if (m_bDebugDraw) GEngine->AddOnScreenDebugMessage(-1, 1.f, FColor::Cyan,
 			FString::Printf(TEXT("Charge Lv %d"), m_ChargeLevel));
@@ -963,6 +964,13 @@ void USkillComponent::StopChargeGroundEffect()
 		FX->DestroyComponent();
 	}
 	m_ChargeGroundFX.Reset();
+
+	//差し替えで消えかけている前の段階のエフェクトも、一緒に消す
+	if (UNiagaraComponent* Fading = m_FadingGroundFX.Get())
+	{
+		Fading->DestroyComponent();
+	}
+	m_FadingGroundFX.Reset();
 }
 
 void USkillComponent::StopBeamEffect()
@@ -1004,19 +1012,55 @@ int32 USkillComponent::GetAffordableUltimateLevel() const
 	return Level;
 }
 
-//足元のエフェクトを出す（ため開始時と、途中で消えたときの出し直しで使う）
+//ため始めの地面のエフェクト（共通の ChargeGroundEffect）
 void USkillComponent::SpawnChargeGroundEffect()
 {
-	AActionCharacter* Owner = GetOwnerCharacter();
 	UNiagaraSystem* Ground = SkillData ? SkillData->Ultimate.ChargeGroundEffect.Get() : nullptr;
-	if (!Owner || !Ground) return;
+	m_ChargeGroundFX = SpawnGroundEffect(Ground);
+}
+
+//段階が上がったとき：その段階の地面のエフェクトがあれば差し替える（なければ今のまま）
+void USkillComponent::UpdateChargeGroundEffect()
+{
+	if (!SkillData || !SkillData->Ultimate.Levels.IsValidIndex(m_ChargeLevel - 1)) return;
+
+	UNiagaraSystem* Effect = SkillData->Ultimate.Levels[m_ChargeLevel - 1].GroundEffect;
+	if (!Effect) return;
+
+	//同じエフェクトのままなら出し直さない
+	if (const UNiagaraComponent* Current = m_ChargeGroundFX.Get())
+	{
+		if (Current->GetAsset() == Effect) return;
+	}
+
+	//2つ前のエフェクトがまだ残っていれば、もう消す
+	if (UNiagaraComponent* Older = m_FadingGroundFX.Get())
+	{
+		Older->DestroyComponent();
+	}
+
+	//今のエフェクトは新しく粒を出すのをやめさせ、残っている粒は自然に消えさせる（急に切れないように）
+	m_FadingGroundFX = m_ChargeGroundFX;
+	if (UNiagaraComponent* Old = m_FadingGroundFX.Get())
+	{
+		Old->Deactivate();
+	}
+
+	m_ChargeGroundFX = SpawnGroundEffect(Effect);
+}
+
+//地面のエフェクトを、プレイヤーの足元（カプセルの底）に付けて出す
+UNiagaraComponent* USkillComponent::SpawnGroundEffect(UNiagaraSystem* Effect)
+{
+	AActionCharacter* Owner = GetOwnerCharacter();
+	if (!Owner || !Effect) return nullptr;
 
 	const float HalfHeight = Owner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	m_ChargeGroundFX = UNiagaraFunctionLibrary::SpawnSystemAttached(Ground, Owner->GetRootComponent(), NAME_None,
+	return UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Owner->GetRootComponent(), NAME_None,
 		FVector(0.f, 0.f, -HalfHeight), FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
 }
 
-//光の柱をプレイヤーの足元に出す（剣のソケットは使わない）
+//光の柱をプレイヤーの頭上に出す
 UNiagaraComponent* USkillComponent::SpawnPillar(UNiagaraSystem* Effect, float FallAlpha)
 {
 	AActionCharacter* Owner = GetOwnerCharacter();
