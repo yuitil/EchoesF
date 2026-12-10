@@ -772,7 +772,7 @@ void USkillComponent::ReleaseCharge()
 	//前に倒し始める（倒れきって m_PillarHoldTime たったら UpdatePillarFall で消す）
 	if (m_BeamFX.IsValid()) m_PillarFallElapsed = 0.f;
 
-	StopChargeGroundEffect();
+	StopChargeGroundEffect(true); //地面のエフェクトは、放った場所に余韻として残して消す
 	StopChargeShake(true);   //ガタガタはすぐ止めて、振り下ろしの振動を目立たせる
 
 	//1段もたまっていなければ何もせず終わり（ゲージは減らない）
@@ -956,21 +956,45 @@ void USkillComponent::PlayImpactShake(float Scale)
 	}
 }
 
-void USkillComponent::StopChargeGroundEffect()
+//地面のエフェクトを止める
+//bLinger = true（放ったとき）：新しい粒を出すのをやめ、残っている粒は余韻として自然に消えさせる
+//bLinger = false（キャンセルなど）：すぐ消す
+void USkillComponent::StopChargeGroundEffect(bool bLinger)
 {
-	//離した瞬間に消す（粒が残らないように、すぐ破棄する）
-	if (UNiagaraComponent* FX = m_ChargeGroundFX.Get())
-	{
-		FX->DestroyComponent();
-	}
+	FadeOutGroundEffect(m_ChargeGroundFX.Get(), bLinger);
 	m_ChargeGroundFX.Reset();
 
-	//差し替えで消えかけている前の段階のエフェクトも、一緒に消す
-	if (UNiagaraComponent* Fading = m_FadingGroundFX.Get())
-	{
-		Fading->DestroyComponent();
-	}
+	//段階の差し替えで消えかけている前のエフェクトも同じように
+	FadeOutGroundEffect(m_FadingGroundFX.Get(), bLinger);
 	m_FadingGroundFX.Reset();
+}
+
+void USkillComponent::FadeOutGroundEffect(UNiagaraComponent* FX, bool bLinger)
+{
+	if (!FX) return;
+
+	if (!bLinger || m_GroundEffectLingerTime <= 0.f)
+	{
+		FX->DestroyComponent();
+		return;
+	}
+
+	//プレイヤーから切り離して、放った場所に残す
+	FX->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+
+	//新しい粒を止める（残っている粒が消えきったら、自動で破棄される）
+	FX->Deactivate();
+
+	//粒がずっと残る作りのエフェクトでも、決めた時間で必ず消す
+	TWeakObjectPtr<UNiagaraComponent> Weak(FX);
+	FTimerHandle Handle;
+	GetWorld()->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [Weak]()
+		{
+			if (UNiagaraComponent* Lingering = Weak.Get())
+			{
+				Lingering->DestroyComponent();
+			}
+		}), m_GroundEffectLingerTime, false);
 }
 
 void USkillComponent::StopBeamEffect()

@@ -111,6 +111,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate", meta = (ClampMin = "0.1"))
 	float m_ChargeCameraSpeed = 4.f;
 
+	//放ったあと、地面のエフェクトを余韻として残す最大の時間（秒）
+	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate", meta = (ClampMin = "0"))
+	float m_GroundEffectLingerTime = 1.5f;
+
 private:
 	ESkillState m_State = ESkillState::None;
 	FTimerHandle m_StepTimer;
@@ -199,7 +203,8 @@ private:
 	void PlayImpactShake(float Scale);
 	void UpdateChargeEffect();
 	void ClearChargeEffect();
-	void StopChargeGroundEffect();
+	void StopChargeGroundEffect(bool bLinger = false);   //true：余韻を残して消す（放ったとき）／false：すぐ消す
+	void FadeOutGroundEffect(UNiagaraComponent* FX, bool bLinger);
 	void StopBeamEffect();
 	void StartChargeShake();                     //ため中のガタガタを始める
 	void UpdateChargeShake();                    //たまった量で強さを変える
