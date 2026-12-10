@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Ghost")
 	TObjectPtr<UTexture2D> Icon;
 
+	//種類の色（リキャストが終わったときの、プレイヤーのオーラなどに使う）
+	UPROPERTY(EditAnywhere, Category = "Ghost")
+	FLinearColor m_ThemeColor = FLinearColor::White;
+
 	//出す分身の BP（GhostCharacter の子）
 	UPROPERTY(EditAnywhere, Category = "Ghost")
 	TSubclassOf<AGhostCharacter> GhostClass;

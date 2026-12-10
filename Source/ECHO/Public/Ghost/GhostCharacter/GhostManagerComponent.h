@@ -19,6 +19,8 @@ class UGhostRecorderComponent;
 DECLARE_MULTICAST_DELEGATE(FOnGhostSlotsChanged);
 //分身の攻撃が敵に当たったとき（得たエネルギー）
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGhostHitEnemy, float);
+//リキャストが終わって、その枠の分身を呼べるようになったとき（枠の番号）
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGhostReady, int32);
 
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class ECHO_API UGhostManagerComponent : public UActorComponent
@@ -62,6 +64,7 @@ public:
 
 	FOnGhostSlotsChanged OnSlotsChanged;
 	FOnGhostHitEnemy OnGhostHitEnemy;
+	FOnGhostReady OnGhostReady;
 
 protected:
 	virtual void BeginPlay() override;
@@ -95,6 +98,9 @@ private:
 	//枠ごとの、リキャストが終わる時刻（ゲーム内の時間）
 	TArray<float> m_RecastEndTime;
 
+	//枠ごとの、リキャストが終わった瞬間を知らせるタイマー
+	TArray<FTimerHandle> m_RecastTimers;
+
 	//消す準備中の枠と、受付が終わる時刻（実時間。スロー中でも受付の長さを変えない）
 	int32 m_DismissPendingIndex = INDEX_NONE;
 	double m_DismissPendingUntil = 0.0;
@@ -113,4 +119,6 @@ private:
 	void HandleGhostStateChanged(EGhostLifecycleState NewState);
 
 	void HandleGhostHitEnemy(float EnergyGain);
+
+	void HandleRecastFinished(int32 Index);
 };

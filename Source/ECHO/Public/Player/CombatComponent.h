@@ -14,6 +14,8 @@
 
 class UActionMovementComponent;
 class UAnimMontage;
+class UCameraShakeBase;
+class UForceFeedbackEffect;
 
 //敵にヒットした際、キャラクタークラスにダメージを通知するデリゲート
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnHitEnemyDelegate, float);
@@ -82,6 +84,14 @@ struct FComboStepData
 	//当たったときに鳴らす音（空なら鳴らさない）
 	UPROPERTY(EditAnywhere)
 	TObjectPtr<USoundBase> HitSound = nullptr;
+
+	//当たったときのカメラシェイクの強さ（0 で揺らさない）。シェイクの種類は CombatComponent の m_AttackHitShake
+	UPROPERTY(EditAnywhere)
+	float m_HitShakeScale = 0.f;
+
+	//当たったときのコントローラーの振動（空なら振動しない）
+	UPROPERTY(EditAnywhere)
+	TObjectPtr<UForceFeedbackEffect> HitForceFeedback = nullptr;
 };
 
 class UComboDataAsset;
@@ -215,6 +225,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Combat|Dodge|Motion", meta = (ClampMin = "0.1"))
 	float m_DodgeDistanceScale = 1.f;
 
+	//方向ごとの距離の倍率 [0]前 [1]右前 [2]右 [3]右後ろ [4]後ろ [5]左後ろ [6]左 [7]左前
+	//m_DodgeDistanceScale にさらにかける。空、または足りない方向は 1
+	//（斜めのモーションだけ移動量が大きい、などをそろえる）
+	UPROPERTY(EditAnywhere, Category = "Combat|Dodge|Motion", meta = (ClampMin = "0.1"))
+	TArray<float> m_DodgeDirectionScales;
+
 	//ローリング中は敵をすり抜ける
 	UPROPERTY(EditAnywhere, Category = "Combat|Dodge|Motion")
 	bool m_bDodgePassThroughPawns = true;
@@ -243,6 +259,10 @@ protected:
 	//ヒットストップの長さの倍率（分身は小さくする。0でなし）
 	UPROPERTY(EditAnywhere, Category = "Combat|HitStop", meta = (ClampMin = "0"))
 	float m_HitStopScale = 1.f;
+
+	//通常攻撃が当たったときのカメラシェイク（強さは段ごとの m_HitShakeScale。プレイヤーのときだけ揺らす）
+	UPROPERTY(EditAnywhere, Category = "Combat|HitStop")
+	TSubclassOf<UCameraShakeBase> m_AttackHitShake;
 
 	//当たったときの音の音量（分身は小さくする）
 	UPROPERTY(EditAnywhere, Category = "Combat|Sound", meta = (ClampMin = "0"))
@@ -291,6 +311,9 @@ private:
 	void StartHitStop(const TArray<AActor*>& HitActors, float Duration);
 	void EndHitStop();
 
+	//当たったときのカメラシェイクと振動（プレイヤーのときだけ）
+	void PlayHitFeedback(const FComboStepData& Step);
+
 	// --- 回避制御の内部状態変数 ---
 	bool m_bCanDodge;               //現在回避可能かどうか
 	bool m_bHasAirDodged;           //空中回避を既に実行したか
@@ -310,7 +333,8 @@ private:
 	float m_PassThroughDeadline = 0.f;                                //すり抜けを強制的に戻す時刻
 	FTimerHandle m_PassThroughTimer;
 
-	bool StartDodgeMontage(ACharacter* Owner, UActionMovementComponent* MoveComp, const FVector& Dir);
+	//bNoInput：スティックを倒していない（ロックオン外でも振り向かず、その向きのままバックステップする）
+	bool StartDodgeMontage(ACharacter* Owner, UActionMovementComponent* MoveComp, const FVector& Dir, bool bNoInput = false);
 	int32 GetDodgeIndex(const FVector& Forward, const FVector& Dir) const;
 	bool IsOwnerLockedOn() const;
 	void OnDodgeBlendingOut(UAnimMontage* Montage, bool bInterrupted);

@@ -8,6 +8,7 @@
 #include "Player/CombatComponent.h"
 #include "Player/GhostRecorderComponent.h"
 #include "Engine/Engine.h"
+#include "TimerManager.h"
 
 UGhostManagerComponent::UGhostManagerComponent()
 {
@@ -21,6 +22,7 @@ void UGhostManagerComponent::BeginPlay()
 	m_Recorder = GetOwner()->FindComponentByClass<UGhostRecorderComponent>();
 	m_ActiveGhosts.SetNum(m_GhostTypes.Num());
 	m_RecastEndTime.Init(0.f, m_GhostTypes.Num());
+	m_RecastTimers.SetNum(m_GhostTypes.Num());
 
 	//最初の枠に種類がなければ、種類のある枠まで進めておく
 	if (!GetTypeData(m_SelectedIndex))
@@ -171,6 +173,13 @@ void UGhostManagerComponent::DestroyAllGhosts()
 	{
 		EndTime = 0.f;
 	}
+
+	//リキャストをなくしたので、「呼べるようになった」の通知も出さない
+	for (FTimerHandle& Timer : m_RecastTimers)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(Timer);
+	}
+
 	m_DismissPendingIndex = INDEX_NONE;
 	OnSlotsChanged.Broadcast();
 }
@@ -250,6 +259,14 @@ void UGhostManagerComponent::HandleGhostDestroyed(AActor* DestroyedActor)
 		if (const UGhostTypeData* Type = GetTypeData(i))
 		{
 			m_RecastEndTime[i] = Now + Type->m_RecastTime;
+
+			//リキャストが終わった瞬間を知らせる（プレイヤーのオーラなど）
+			if (Type->m_RecastTime > 0.f && m_RecastTimers.IsValidIndex(i))
+			{
+				GetWorld()->GetTimerManager().SetTimer(m_RecastTimers[i],
+					FTimerDelegate::CreateUObject(this, &UGhostManagerComponent::HandleRecastFinished, i),
+					Type->m_RecastTime, false);
+			}
 		}
 	}
 	OnSlotsChanged.Broadcast();
@@ -263,4 +280,10 @@ void UGhostManagerComponent::HandleGhostStateChanged(EGhostLifecycleState NewSta
 void UGhostManagerComponent::HandleGhostHitEnemy(float EnergyGain)
 {
 	OnGhostHitEnemy.Broadcast(EnergyGain);
+}
+
+void UGhostManagerComponent::HandleRecastFinished(int32 Index)
+{
+	OnGhostReady.Broadcast(Index);
+	OnSlotsChanged.Broadcast();
 }
