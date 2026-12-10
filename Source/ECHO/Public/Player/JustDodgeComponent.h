@@ -1,6 +1,6 @@
 ﻿//JustDodgeComponent.h
 //ジャスト回避の演出と報酬
-//・全体を一瞬スローにする（敵・分身・プレイヤー全員）
+//・プレイヤー以外を一瞬スローにする
 //・画面の彩度を下げる（スロー中は強く、報酬が続いている間は少しだけ）
 //・一定時間、攻撃で得るエネルギーを倍にする
 //時間はすべて「実時間（スローの影響を受けない秒数）」で数える
@@ -26,6 +26,9 @@ public:
 
 	//ジャスト回避が成立したときに呼ぶ
 	void TriggerJustDodge(AActor* Attacker = nullptr);
+
+	//プレイヤー自身のヒットストップを、回避のスローと重ねる
+	void SetHitStopRate(float Rate);
 
 	//反撃できる時間の中か
 	bool IsCounterWindowOpen() const { return m_CounterRemain > 0.f; }
@@ -107,6 +110,12 @@ private:
 	float m_Saturation = 1.f;      //今の彩度
 	float m_CounterRemain = 0.f;                //反撃できる残り時間
 	TWeakObjectPtr<AActor> m_CounterTarget;     //避けた攻撃の相手
+
+	//プレイヤーに適用しているヒットストップの倍率
+	float m_PlayerHitStopRate = 1.f;
+
+	//世界の速度を変え、プレイヤーだけ通常の速さに保つ
+	void SetWorldSlow(float Rate);
 
 	void SetSaturation(float Value);
 };

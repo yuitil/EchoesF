@@ -41,15 +41,16 @@ void ABossEnemyCharacter::BeginIntroShade()
 			mesh->SetMaterial(slot, m_introShadeInstance);
 		}
 	}
+	//煙が動き出すカットシーンと同じ時刻を使う。
+	m_introFormStart = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(m_introShadeTimer, this, &ABossEnemyCharacter::UpdateIntroShade, formStep, true);
 }
 
-//シーケンスで表示された瞬間を鎧の形成の始まりにする。
+//最初のフレームから数え、煙が消える所で鎧を完成させる。
 void ABossEnemyCharacter::UpdateIntroShade()
 {
 	if (IsHidden()) { return; }
 	const double now = GetWorld()->GetTimeSeconds();
-	if (m_introFormStart < 0.) { m_introFormStart = now; }
 
 	const float progress = FMath::Clamp(static_cast<float>((now - m_introFormStart) / m_introShadeTime), 0.f, 1.f);
 	m_introShadeInstance->SetScalarParameterValue(TEXT("FormProgress"), progress);

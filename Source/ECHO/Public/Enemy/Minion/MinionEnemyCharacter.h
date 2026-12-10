@@ -30,6 +30,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Enemy|Role")
 	EMinionRole m_role = EMinionRole::Flexible;
 
+	//コンボで剣を受けた時に移動する速さ。重い敵では小さくする。
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Hit", meta = (ClampMin = "0", Units = "cm/s"))
+	float m_comboPushSpeed = 0.f;
+
+	//打ち上げ技を受けた時の、横に飛ぶ速さの倍率。
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Hit", meta = (ClampMin = "0"))
+	float m_comboLaunchScale = 1.f;
+
+	//コンボが命中した時だけ、体格に合った距離を押し戻す。
+	void ReceiveComboPush(const AActor& _attacker, float _launchForce);
+
 	//登場時に再生するモンタージュ。素材はBPで指定する。
 	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Animation")
 	TObjectPtr<UAnimMontage> m_spawnMontage;
@@ -266,6 +277,15 @@ protected:
 	virtual void OnAttackReceived(AActor* _attacker) override;
 
 private:
+	//ひるんだ方向に、壁をすり抜けないように少しずつ移動する。
+	void UpdateComboPush(float _delta);
+
+	//プレイヤーの攻撃で押された方向。
+	FVector m_comboPushDirection = FVector::ZeroVector;
+
+	//押し戻しが終わるまでの時間。
+	float m_comboPushLeft = 0.f;
+
 
 	//正面にいて攻撃を続けている相手を調べる。
 	bool IsShieldThreat() const;

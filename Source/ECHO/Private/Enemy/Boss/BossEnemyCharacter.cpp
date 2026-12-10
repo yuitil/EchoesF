@@ -122,8 +122,8 @@ void ABossEnemyCharacter::BeginIntro()
 	GetCharacterMovement()->DisableMovement();
 	if (m_introShade && m_introShadeTime > 0.f)
 	{
-		//生成用の鎧が揃った次のフレームに残像を重ねる。
-		m_introShadeTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ABossEnemyCharacter::BeginIntroShade);
+		//カットシーンの最初のフレームから未完成の鎧を用意する。
+		BeginIntroShade();
 	}
 
 	//登場シーンの足元に、BPで選んだ煙を出す。

@@ -3,6 +3,8 @@
 #include "Player/CombatComponent.h"
 #include "Player/ActionMovementComponent.h"
 #include "Enemy/EnemyChara.h"
+#include "Enemy/Minion/MinionEnemyCharacter.h"
+#include "Player/JustDodgeComponent.h"
 #include "Player/LockOnComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Character.h"
@@ -380,14 +382,19 @@ void UCombatComponent::CheckHit()
 		HitActorsThisAttack.Add(HitActor);
 
 		//UE標準の汎用ダメージシステムを適応
-		UGameplayStatics::ApplyDamage(
+		const float Damage = UGameplayStatics::ApplyDamage(
 			HitActor, Step.Damage * m_DamageRate,
 			OwnerCharacter->GetController(),
 			OwnerCharacter,
 			UDamageType::StaticClass());
 
 		//吹き飛ばし力が設定されている場合ノックバック処理
-		if (Step.LaunchForce > 0.f)
+		AMinionEnemyCharacter* Minion = Cast<AMinionEnemyCharacter>(HitActor);
+		if (Minion)
+		{
+			if (Damage > 0.f) Minion->ReceiveComboPush(*OwnerCharacter, Step.LaunchForce);
+		}
+		else if (Step.LaunchForce > 0.f)
 		{
 			if (ACharacter* HitCharacter = Cast<ACharacter>(HitActor))
 			{
@@ -723,7 +730,14 @@ void UCombatComponent::StartHitStop(const TArray<AActor*>& HitActors, float Dura
 	EndHitStop();
 
 	//自分と、当たった敵だけ時間を遅くする（ほかのキャラはそのまま動く）
-	m_HitStopActors.Add(GetOwner());
+	if (auto* JustDodge = GetOwner()->FindComponentByClass<UJustDodgeComponent>())
+	{
+		JustDodge->SetHitStopRate(m_HitStopTimeDilation);
+	}
+	else
+	{
+		m_HitStopActors.Add(GetOwner());
+	}
 	for (AActor* Actor : HitActors)
 	{
 		m_HitStopActors.Add(Actor);
@@ -740,6 +754,10 @@ void UCombatComponent::StartHitStop(const TArray<AActor*>& HitActors, float Dura
 void UCombatComponent::EndHitStop()
 {
 	GetWorld()->GetTimerManager().ClearTimer(HitStopTimerHandle);
+	if (auto* JustDodge = GetOwner()->FindComponentByClass<UJustDodgeComponent>())
+	{
+		JustDodge->SetHitStopRate(1.f);
+	}
 	for (const TWeakObjectPtr<AActor>& Actor : m_HitStopActors)
 	{
 		if (Actor.IsValid()) Actor->CustomTimeDilation = 1.f;

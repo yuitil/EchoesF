@@ -24,7 +24,7 @@ void UJustDodgeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	//スロー中に消えたときのために、時間の速さを元に戻しておく
 	if (m_bSlowing)
 	{
-		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		SetWorldSlow(1.f);
 		m_bSlowing = false;
 	}
 	SetSaturation(1.f);
@@ -47,7 +47,7 @@ void UJustDodgeComponent::TriggerJustDodge(AActor* Attacker)
 		m_bSlowing = true;
 		m_SlowElapsed = 0.f;
 		m_CooldownRemain = m_SlowCooldown;
-		UGameplayStatics::SetGlobalTimeDilation(this, m_SlowTimeDilation);
+		SetWorldSlow(m_SlowTimeDilation);
 	}
 
 	OnJustDodge.Broadcast();
@@ -82,7 +82,7 @@ void UJustDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		if (m_SlowElapsed < m_SlowHoldTime)
 		{
 			bHolding = true;
-			UGameplayStatics::SetGlobalTimeDilation(this, m_SlowTimeDilation);
+			SetWorldSlow(m_SlowTimeDilation);
 		}
 		else
 		{
@@ -90,7 +90,7 @@ void UJustDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 				? FMath::Clamp((m_SlowElapsed - m_SlowHoldTime) / m_SlowReturnTime, 0.f, 1.f)
 				: 1.f;
 			const float Dilation = FMath::Lerp(m_SlowTimeDilation, 1.f, FMath::SmoothStep(0.f, 1.f, T));
-			UGameplayStatics::SetGlobalTimeDilation(this, Dilation);
+			SetWorldSlow(Dilation);
 
 			if (T >= 1.f) m_bSlowing = false;
 		}
@@ -102,6 +102,24 @@ void UJustDodgeComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	else if (m_BuffRemain > 0.f) Target = m_BuffSaturation;
 
 	SetSaturation(FMath::FInterpTo(m_Saturation, Target, RealDt, m_SaturationSpeed));
+}
+
+//世界のスローを打ち消し、本人のヒットストップだけを反映する
+void UJustDodgeComponent::SetHitStopRate(float Rate)
+{
+	m_PlayerHitStopRate = Rate;
+	if (AActor* Owner = GetOwner())
+	{
+		const float WorldRate = m_bSlowing ? UGameplayStatics::GetGlobalTimeDilation(this) : 1.f;
+		Owner->CustomTimeDilation = Rate / FMath::Max(UE_SMALL_NUMBER, WorldRate);
+	}
+}
+
+//全体のスローと操作キャラクターの速度を同じフレームで更新する
+void UJustDodgeComponent::SetWorldSlow(float Rate)
+{
+	UGameplayStatics::SetGlobalTimeDilation(this, Rate);
+	SetHitStopRate(m_PlayerHitStopRate);
 }
 
 void UJustDodgeComponent::SetSaturation(float Value)

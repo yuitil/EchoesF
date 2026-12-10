@@ -27,6 +27,9 @@ namespace MinionEnemyCharacterTuning
 {
 	//待ち時間の下限。
 	constexpr auto minWait = .1f;
+
+	//地上の被弾で、よろめきを止めるまでの短い時間。
+	constexpr float pushTime = .24f;
 }
 
 //初期設定と必要な部品を用意する。
@@ -90,6 +93,7 @@ void AMinionEnemyCharacter::BeginPlay()
 void AMinionEnemyCharacter::Tick(float _delta)
 {
 	Super::Tick(_delta);
+	UpdateComboPush(_delta);
 	if (m_role != EMinionRole::Shield || !HasAuthority() || !IsCombatActive()) { return; }
 	UpdateShield();
 	if (!IsValid(m_combatTarget) || GetCurrentMontage() || IsActing() || m_defense->IsBusy()) { return; }
@@ -436,6 +440,42 @@ void AMinionEnemyCharacter::HandleHealthDepleted()
 	m_rightHand->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Super::HandleHealthDepleted();
 	DetachFromControllerPendingDestroy();
+}
+
+//軽い斬撃は地上のまま押し、打ち上げ技は高さを保って横の距離だけ変える。
+void AMinionEnemyCharacter::ReceiveComboPush(const AActor& _attacker, float _launchForce)
+{
+	if (!IsCombatActive()) { return; }
+	const FVector direction = (GetActorLocation() - _attacker.GetActorLocation()).GetSafeNormal2D();
+	if (direction.IsNearlyZero()) { return; }
+	if (_launchForce > 0.f && !GetCharacterMovement()->IsFlying())
+	{
+		constexpr float liftRate = .2f;
+		m_comboPushLeft = 0.f;
+		FVector velocity = direction * (_launchForce * m_comboLaunchScale);
+		velocity.Z = _launchForce * liftRate;
+		LaunchCharacter(velocity, true, true);
+		return;
+	}
+
+	//ひるみ中も足元を保ち、当たった方向へ押す。
+	if (m_comboPushSpeed <= 0.f) { return; }
+	m_comboPushDirection = direction;
+	m_comboPushLeft = MinionEnemyCharacterTuning::pushTime;
+}
+
+//最初は強く押し、壁まで届いた場合はその場で止める。
+void AMinionEnemyCharacter::UpdateComboPush(float _delta)
+{
+	if (m_comboPushLeft <= 0.f || !HasAuthority() || !IsCombatActive()) { return; }
+	const float elapsed = FMath::Min(m_comboPushLeft, _delta);
+	const float speed = (m_comboPushLeft - elapsed * .5f) / MinionEnemyCharacterTuning::pushTime;
+	m_comboPushLeft -= elapsed;
+
+	const FVector offset = m_comboPushDirection * (m_comboPushSpeed * speed * elapsed);
+	FHitResult hit;
+	GetCharacterMovement()->SafeMoveUpdatedComponent(offset, GetActorQuat(), true, hit);
+	if (hit.IsValidBlockingHit()) { m_comboPushLeft = 0.f; }
 }
 
 //ダメージを受けた後の反応を行う。
