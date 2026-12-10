@@ -89,6 +89,20 @@ namespace
 	}
 }
 
+//突進で追う前に、走って離れる相手には瞬間移動を試す。
+bool UBossShadowSummon::TryChaseBlink(ABossEnemyCharacter& _boss, AActor& _target)
+{
+	if (!m_enableBlink || _boss.m_bossPhase != EBossPhase::PhaseTwo) { return false; }
+	if (!CanStartStep(_boss) || IsChanging()) { return false; }
+
+	//相手がこちらから離れる速さを調べる。
+	const FVector toward = (_target.GetActorLocation() - _boss.GetActorLocation()).GetSafeNormal2D();
+	const float awaySpeed = FVector::DotProduct(_target.GetVelocity(), toward);
+	if (awaySpeed < m_blinkChaseSpeed) { return false; }
+
+	return TryBlink(_boss, _target, false, GetWorld()->GetTimeSeconds());
+}
+
 //近距離への接近と退避は、姿を消す前に移動先を確かめる。
 bool UBossShadowSummon::TryBlink(ABossEnemyCharacter& _boss, AActor& _target, bool _retreat, double _now)
 {
@@ -287,18 +301,34 @@ bool UBossShadowSummon::TryStep(ABossEnemyCharacter& _boss, double _now)
 	const bool stuck = chaseBlocked || (rescue && !m_rescuePanic);
 	const bool lowPosture = _boss.m_posture->m_enabled && _boss.m_posture->GetRatio() <= m_lowPosture;
 	const bool lowHP = _boss.GetHealth() <= _boss.GetMaxHealth() * m_panicHP;
-	const bool threatened = lowHP && _boss.m_defense->IsTargetAttacking(target);
+	const bool attacking = _boss.m_defense->IsTargetAttacking(target);
+	const bool threatened = lowHP && attacking;
 	const bool needsRest = lowPosture || threatened || (rescue && m_rescuePanic);
 	const bool panic = distance < m_drawRange && needsRest;
 	const bool relay = m_relayEnd > _now && !_boss.GetPendingComboId().IsNone();
 	m_blinkState = TEXT("Cooldown");
 	if (_now < m_nextSwap) { return false; }
 	m_blinkState = TEXT("NeedsAttackBreak");
-	if (!panic && !relay && !rescue && _boss.CanDecide())
+
+	//追跡が止まった時は、歩ける位置へ出られるか試す。
+	if (!panic && !relay && !rescue && chaseBlocked && _boss.CanDecide())
 	{
 		if (TryBlink(_boss, *target, false, _now)) { return true; }
 	}
 	if (!stuck && !panic && !relay) { return false; }
+
+	//切迫していない時は、空いている床へバックステップする。
+	const bool safeRetreat = panic && !stuck && !relay && !rescue && !attacking;
+	if (safeRetreat && _boss.CanDecide())
+	{
+		if (!m_safeRetreat.IsNone() && _boss.RequestAction(m_safeRetreat))
+		{
+			m_nextSwap = _now + m_swapDelay;
+			m_blockedSince = 0.;
+			m_blinkState = TEXT("StepRetreat");
+			return true;
+		}
+	}
 
 	//追撃では届く影を、退避では間合いを広げられる影を探す。
 	const bool followOnly = relay && !panic && !stuck;

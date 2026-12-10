@@ -50,16 +50,18 @@ const UStaticMeshComponent* ABossEnemyCharacter::GetGuardShield() const
 	return m_tacticShield->IsVisible() && m_combat->m_bGuarding ? m_tacticShield.Get() : nullptr;
 }
 
-//近くの攻めには盾、離れた敵には矢を検討する。
+//相手の動きと距離を見て、追跡か火球を選ぶ。
 void ABossEnemyCharacter::TryTactic(AController* _controller)
 {
-	if (m_arrowAction.IsNone() || !CanDecide() || !GetPendingComboId().IsNone()) { return; }
+	if (!CanDecide() || !GetPendingComboId().IsNone()) { return; }
 	auto* target = m_combatTarget.Get();
 	auto* ai = Cast<AAIController>(_controller);
-	if (!ai || !ai->LineOfSightTo(target)) { return; }
+	if (!ai || !IsValid(target) || !ai->LineOfSightTo(target)) { return; }
 	if (!m_shieldMove.IsNone() && GetReadyAction(m_shieldMove) && RequestAction(m_shieldMove)) { return; }
+	if (m_summon->TryChaseBlink(*this, *target)) { return; }
+	if (m_arrowAction.IsNone()) { return; }
 
-	//射程に入っていて視界が通る時だけ、接近する前に矢を選ぶ。
+	//射線が通り、火球を使える距離かを調べる。
 	if (!GetReadyAction(m_arrowAction))
 	{
 		//近くで攻められ続ける時は、一歩引いて射線を作る。

@@ -43,6 +43,9 @@ public:
     //本体のコンボの切れ目を記録する。
     void PlanAfterAttack();
 
+    //相手が走って離れる時に、安全なら瞬間移動で追う。
+    bool TryChaseBlink(ABossEnemyCharacter& _boss, AActor& _target);
+
     //交代できる位置にいる影だけ、次の一撃を少し待つ。
     bool CanCover(const ABossShadow& _partner) const;
 
@@ -71,6 +74,14 @@ public:
     //この範囲に相手がいる時だけ、瞬間移動で間合いを詰める。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Blink")
     FVector2D m_blinkRange = FVector2D(470.f, 1050.f);
+
+    //相手がこの速さで離れる時は、突進に加えて瞬間移動も試す。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Blink", meta = (ClampMin = "0"))
+    float m_blinkChaseSpeed = 220.f;
+
+    //急いで逃げる必要がない時に使う退避技。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Blink")
+    FName m_safeRetreat;
 
     //退避で一度に移動する距離。
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shadow|Blink", meta = (ClampMin = "100"))
