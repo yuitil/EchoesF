@@ -380,6 +380,22 @@ void AActionCharacter::DebugDamage(float Amount)
 	UGameplayStatics::ApplyDamage(this, Amount, GetController(), this, nullptr);
 }
 
+void AActionCharacter::DebugHeal(float Amount)
+{
+	//死亡中は回復させない（リスポーン処理とぶつからないように）
+	if (m_bIsDead) return;
+
+	//数字なし（0以下）なら全回復
+	const float HealValue = (Amount > 0.f) ? Amount : m_MaxHP;
+	SetHP(m_CurrentHP + HealValue);
+
+	if (m_bDebugHP)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Green,
+			FString::Printf(TEXT("DebugHeal: HP %.0f / %.0f"), m_CurrentHP, m_MaxHP));
+	}
+}
+
 void AActionCharacter::AddHp(float _hpAmount)
 {
 	if (m_CurrentHP == m_MaxHP)return;

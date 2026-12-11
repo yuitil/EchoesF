@@ -171,6 +171,10 @@ public:
 	UFUNCTION(Exec)
 	void DebugDamage(float Amount = 10.f);
 
+	//デバッグ用：コンソールで「DebugHeal 30」と打つとHPが30回復する（数字なしなら全回復）
+	UFUNCTION(Exec)
+	void DebugHeal(float Amount = 0.f);
+
 	//佐々木変更点------------------------------------------------------------------------------------------------------
 	//Hp加算メソッド
 	void AddHp(float  _hpAmount);
