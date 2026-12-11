@@ -17,6 +17,7 @@
 #include "Combat/EnemyQuery.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/DamageEvents.h"
+#include "Combat/EBDefenseFeedback.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 #include "Player/JustDodgeComponent.h"
@@ -253,10 +254,20 @@ void AActionCharacter::Attack()
 	if (CombatComponent) CombatComponent->ExecuteAttack();
 }
 
+namespace
+{
+	//敵から渡されたダメージの種類で、強い攻撃かどうかを見る
+	//種類のわからないダメージ（敵以外からのダメージなど）は、今まで通り止まるように強い攻撃として扱う
+	bool IsHeavyHit(const FDamageEvent& DamageEvent)
+	{
+		const UEBCombatDamageType* Type = Cast<UEBCombatDamageType>(DamageEvent.DamageTypeClass.GetDefaultObject());
+		return !Type || Type->m_heavyAttack;
+	}
+}
+
 float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
                                    AController* EventInstigator, AActor* DamageCauser)
 {
-
 	if (m_bIsDead || DamageAmount <= 0.f) return 0.f;
 	//復帰直後の無敵
 	if (GetWorld()->GetTimeSeconds() < m_InvincibleUntil) return 0.f;
@@ -282,19 +293,23 @@ float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damag
 	m_LastDamageTime = Now;
 	SetHP(m_CurrentHP - Actual);
 	PlayHitShake(Actual);
-	InterruptHeal();
-	if (SkillComponent) SkillComponent->Interrupt();   //ため中ならキャンセル
 
-	if (m_CurrentHP > 0.f)
+	InterruptHeal();
+
+	//技の最中に耐えられる攻撃なら、ダメージだけ受けて、のけぞらずに続ける
+	//（HPが尽きたときは耐えない。技を終わらせてから倒れる）
+	const bool bResisted = m_CurrentHP > 0.f
+		&& SkillComponent && SkillComponent->ResistsHit(IsHeavyHit(DamageEvent));
+	if (!bResisted)
 	{
-		PlayHitReaction(DamageCauser);
+		if (SkillComponent) SkillComponent->Interrupt();   //ため中ならキャンセル
+		if (m_CurrentHP > 0.f) PlayHitReaction(DamageCauser);
 	}
 
 	if (m_bDebugHP)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red,
-		                                 FString::Printf(
-			                                 TEXT("Damage %.0f from %s"), Actual, *GetNameSafe(DamageCauser)));
+		         FString::Printf(TEXT("Damage %.0f from %s"), Actual, *GetNameSafe(DamageCauser)));
 	}
 
 	if (m_CurrentHP <= 0.f) Die();

@@ -43,6 +43,10 @@ public:
 	//被弾したとき：ため中ならキャンセル（ゲージは減らない）
 	void Interrupt();
 
+	//この攻撃を受けても、技を止めずに耐えるか（スーパーアーマー）
+	//ため中は、弱い攻撃なら耐える。強い攻撃ではキャンセルされる
+	bool ResistsHit(bool bHeavyHit) const;
+
 	bool IsBusy()       const { return m_State != ESkillState::None; }
 	bool IsCharging()   const { return m_State == ESkillState::Charging; }
 	//ため中以外の技の最中は無敵
@@ -114,6 +118,10 @@ protected:
 	//放ったあと、地面のエフェクトを余韻として残す最大の時間（秒）
 	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate", meta = (ClampMin = "0"))
 	float m_GroundEffectLingerTime = 1.5f;
+
+	//ため中に弱い攻撃を受けても、ためを続けるか（強い攻撃では必ずキャンセルされる）
+	UPROPERTY(EditAnywhere, Category = "Skill|Ultimate")
+	bool m_bChargeResistLightHit = true;
 
 private:
 	ESkillState m_State = ESkillState::None;
