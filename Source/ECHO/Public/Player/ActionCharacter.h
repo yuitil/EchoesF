@@ -19,7 +19,7 @@ class UGhostRecorderComponent;
 class UBatManagerComponent;
 class USkillComponent;
 class UJustDodgeComponent;
-class UCameraShakeBase;
+class UHitReactionComponent;
 
 //エネルギーが変わったとき（現在値, 最大値）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEnergyChanged, float, float);
@@ -248,6 +248,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	UJustDodgeComponent* JustDodgeComponent;
 
+	//被弾したときの反応（のけぞり・吹き飛ばし・画面の揺れ）
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
+	UHitReactionComponent* HitReactionComponent;
+
 	//敵からジャスト回避の通知を受け取る（IEBDefenseFeedback）
 	virtual void AttackDefended_Implementation(AActor* _actor, EDefenseResult _result) override;
 
@@ -380,7 +384,7 @@ public:
 
 	FOnHealCountChanged OnHealCountChanged;
 
-	bool IsHitStunned() const { return m_bIsHitStunned; }
+	bool IsHitStunned() const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Health|Heal", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
@@ -421,44 +425,6 @@ private:
 	void OnSkill5Pressed();
 	void OnSkill5Released();
 	bool CanUseSkill() const;
-
-	//被弾モーション
-	UPROPERTY(EditAnywhere, Category = "Health|HitReact", meta = (AllowPrivateAccess = "true"))
-	class UAnimMontage* m_HitReactMontage;
-
-	UPROPERTY(EditAnywhere, Category = "Health|HitReact", meta = (AllowPrivateAccess = "true", ClampMin = "0.1"))
-	float m_HitReactPlayRate = 1.f;
-
-	//硬直が解けたあと動き出したら、のけぞりの残りを打ち切って歩きに切り替える（切り替えにかける時間）
-	UPROPERTY(EditAnywhere, Category = "Health|HitReact", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
-	float m_HitReactMoveBlendOut = 0.2f;
-
-	//被弾したときの画面の揺れ（BPで CS_Hit を設定。未設定なら揺れない）
-	UPROPERTY(EditAnywhere, Category = "Health|CameraShake")
-	TSubclassOf<UCameraShakeBase> m_HitCameraShake;
-
-	//揺れの強さ（小さいダメージのとき／大きいダメージのとき）
-	UPROPERTY(EditAnywhere, Category = "Health|CameraShake", meta = (ClampMin = "0"))
-	float m_HitShakeMin = 0.4f;
-
-	UPROPERTY(EditAnywhere, Category = "Health|CameraShake", meta = (ClampMin = "0"))
-	float m_HitShakeMax = 1.f;
-
-	//このダメージ以上で一番強く揺れる
-	UPROPERTY(EditAnywhere, Category = "Health|CameraShake", meta = (ClampMin = "1"))
-	float m_HitShakeFullDamage = 40.f;
-
-	void PlayHitShake(float Damage);
-
-	//のけぞり時間（この間は操作できない）
-	UPROPERTY(EditAnywhere, Category = "Health|HitReact", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
-	float m_HitStunTime = 0.4f;
-
-	bool m_bIsHitStunned = false;
-	FTimerHandle m_HitStunTimer;
-
-	void PlayHitReaction(AActor* DamageCauser);
-	void EndHitStun();
 
 public:
 	bool IsHealing() const { return m_HealPhase != EHealPhase::None; }

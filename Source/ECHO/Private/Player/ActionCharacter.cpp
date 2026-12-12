@@ -21,9 +21,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 #include "Player/JustDodgeComponent.h"
-#include "Camera/CameraShakeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Animation/AnimInstance.h"
+#include "Player/HitReactionComponent.h"
 
 AActionCharacter::AActionCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UActionMovementComponent>(
@@ -104,6 +104,9 @@ AActionCharacter::AActionCharacter(const FObjectInitializer& ObjectInitializer)
 
 	//ジャスト回避
 	JustDodgeComponent = CreateDefaultSubobject<UJustDodgeComponent>(TEXT("JustDodgeComponent"));
+
+	//被弾したときの反応（のけぞり・吹き飛ばし・画面の揺れ）
+	HitReactionComponent = CreateDefaultSubobject<UHitReactionComponent>(TEXT("HitReactionComponent"));
 
 	//RespawnPoint がプレイヤーを見分けるためのタグ
 	Tags.Add(TEXT("Player"));
@@ -240,7 +243,7 @@ void AActionCharacter::Attack()
 {
 	if (SkillComponent && SkillComponent->IsBusy()) return;
 	if (IsHealing()) return;
-	if (m_bIsHitStunned) return;
+	if (IsHitStunned()) return;
 
 	//ジャスト回避の直後なら反撃
 	if (JustDodgeComponent && CombatComponent && JustDodgeComponent->IsCounterWindowOpen())
@@ -263,6 +266,19 @@ namespace
 		const UEBCombatDamageType* Type = Cast<UEBCombatDamageType>(DamageEvent.DamageTypeClass.GetDefaultObject());
 		return !Type || Type->m_heavyAttack;
 	}
+
+	//吹き飛ばす攻撃かどうか：敵が強攻撃として渡してきた攻撃だけ吹き飛ばす
+	//（IsHeavyHit と違い、種類のわからないダメージでは飛ばさない）
+	bool IsKnockbackHit(const FDamageEvent& DamageEvent)
+	{
+		const UEBCombatDamageType* Type = Cast<UEBCombatDamageType>(DamageEvent.DamageTypeClass.GetDefaultObject());
+		return Type && Type->m_heavyAttack;
+	}
+}
+
+bool AActionCharacter::IsHitStunned() const
+{
+	return HitReactionComponent && HitReactionComponent->IsHitStunned();
 }
 
 float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
@@ -292,7 +308,7 @@ float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damag
 
 	m_LastDamageTime = Now;
 	SetHP(m_CurrentHP - Actual);
-	PlayHitShake(Actual);
+	if (HitReactionComponent) HitReactionComponent->PlayHitShake(Actual);
 
 	InterruptHeal();
 
@@ -303,7 +319,11 @@ float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damag
 	if (!bResisted)
 	{
 		if (SkillComponent) SkillComponent->Interrupt();   //ため中ならキャンセル
-		if (m_CurrentHP > 0.f) PlayHitReaction(DamageCauser);
+		if (m_CurrentHP > 0.f)
+		{
+			if (CombatComponent) CombatComponent->CancelAttack();   //攻撃中ならコンボを中断
+			if (HitReactionComponent) HitReactionComponent->PlayHitReaction(DamageCauser, IsKnockbackHit(DamageEvent));
+		}
 	}
 
 	if (m_bDebugHP)
@@ -314,39 +334,6 @@ float AActionCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damag
 
 	if (m_CurrentHP <= 0.f) Die();
 	return Actual;
-}
-
-void AActionCharacter::PlayHitReaction(AActor* DamageCauser)
-{
-	//攻撃中ならコンボを中断
-	if (CombatComponent) CombatComponent->CancelAttack();
-
-	//攻撃してきた相手の方を向く（正面から食らうモーションなので）
-	if (DamageCauser && DamageCauser != this)
-	{
-		FVector ToCauser = DamageCauser->GetActorLocation() - GetActorLocation();
-		ToCauser.Z = 0.f;
-		if (!ToCauser.IsNearlyZero())
-		{
-			SetActorRotation(ToCauser.Rotation());
-		}
-	}
-
-	//勢いを止めてモーション再生
-	GetCharacterMovement()->StopMovementImmediately();
-	if (m_HitReactMontage)
-	{
-		PlayAnimMontage(m_HitReactMontage, m_HitReactPlayRate);
-	}
-
-	//のけぞり開始
-	m_bIsHitStunned = true;
-	GetWorldTimerManager().SetTimer(m_HitStunTimer, this, &AActionCharacter::EndHitStun, m_HitStunTime, false);
-}
-
-void AActionCharacter::EndHitStun()
-{
-	m_bIsHitStunned = false;
 }
 
 void AActionCharacter::SetHP(float NewHP)
@@ -361,8 +348,7 @@ void AActionCharacter::Die()
 	m_bIsDead = true;
 
 	EndHeal();
-	m_bIsHitStunned = false;
-	GetWorldTimerManager().ClearTimer(m_HitStunTimer);
+	if (HitReactionComponent) HitReactionComponent->ResetHitStun();
 	if (CombatComponent) CombatComponent->CancelAttack();
 
 	//操作だけ止める（移動処理は止めない：空中で死んでも地面まで落ちるように）
@@ -430,8 +416,7 @@ void AActionCharacter::OnRespawn()
 {
 	//状態のリセット
 	m_bIsDead = false;
-	m_bIsHitStunned = false;
-	GetWorldTimerManager().ClearTimer(m_HitStunTimer);
+	if (HitReactionComponent) HitReactionComponent->ResetHitStun();
 	EndHeal();
 	if (CombatComponent) CombatComponent->CancelAttack();
 	StopAnimMontage();
@@ -513,7 +498,7 @@ void AActionCharacter::OnHitEnemy(float EnergyGain)
 void AActionCharacter::Dodge()
 {
 	if (SkillComponent && SkillComponent->IsBusy()) return;
-	if (m_bIsHitStunned) return;
+	if (IsHitStunned()) return;
 	InterruptHeal();
 	if (CombatComponent) CombatComponent->ExecuteDodge();
 }
@@ -644,21 +629,15 @@ void AActionCharacter::Move(const FInputActionValue& Value)
 	if (CombatComponent && CombatComponent->IsPlayingAttackMontage()) return;
 
 	//のけぞり中は移動しない
-	if (m_bIsHitStunned) return;
+	if (IsHitStunned()) return;
 
 	//回避中は移動しない（回避モーション中も含む）
 	if (CombatComponent && CombatComponent->IsDodging()) return;
 
-	//のけぞりモーションの残りは、動き出したら打ち切って歩きに切り替える
-	if (m_HitReactMontage && !MovementVector.IsNearlyZero())
+	//のけぞり・吹き飛びモーションの残りは、動き出したら打ち切って歩きに切り替える
+	if (!MovementVector.IsNearlyZero() && HitReactionComponent)
 	{
-		if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
-		{
-			if (Anim->Montage_IsPlaying(m_HitReactMontage))
-			{
-				Anim->Montage_Stop(m_HitReactMoveBlendOut, m_HitReactMontage);
-			}
-		}
+		HitReactionComponent->StopReactionMontage();
 	}
 
 	//ロックオン中は、横・後ろへ動くときに少し遅くする（後ろ向きに全力で走ると不自然なので）
@@ -752,7 +731,7 @@ bool AActionCharacter::CanJumpInternal_Implementation() const
 	//回復中はジャンプ不可
 	if (IsHealing()) return false;
 
-	if (m_bIsHitStunned) return false;
+	if (IsHitStunned()) return false;
 
 	//回避中はジャンプしない
 	if (CombatComponent && CombatComponent->IsDodging()) return false;
@@ -871,7 +850,7 @@ void AActionCharacter::Heal()
 	if (SkillComponent && SkillComponent->IsBusy()) return;
 	if (m_bIsDead || IsHealing()) return;
 
-	if (m_bIsHitStunned) return;
+	if (IsHitStunned()) return;
 
 	if (m_iHealCount <= 0)
 	{
@@ -980,7 +959,7 @@ void AActionCharacter::DebugEnergy(float Amount)
 
 bool AActionCharacter::CanUseSkill() const
 {
-	if (m_bIsDead || m_bIsHitStunned || IsHealing()) return false;
+	if (m_bIsDead || IsHitStunned() || IsHealing()) return false;
 	if (CombatComponent && CombatComponent->IsDodging()) return false;
 	return SkillComponent != nullptr;
 }
@@ -1077,17 +1056,6 @@ void AActionCharacter::UpdateGravityWatchdog(float DeltaTime)
 			GEngine->AddOnScreenDebugMessage(-1, 3.f, FColor::Red, TEXT("Gravity Reset"));
 		}
 	}
-}
-
-void AActionCharacter::PlayHitShake(float Damage)
-{
-	if (!m_HitCameraShake) return;
-	APlayerController* PC = Cast<APlayerController>(GetController());
-	if (!PC) return;
-
-	//ダメージが大きいほど強く揺らす
-	const float T = FMath::Clamp(Damage / m_HitShakeFullDamage, 0.f, 1.f);
-	PC->ClientStartCameraShake(m_HitCameraShake, FMath::Lerp(m_HitShakeMin, m_HitShakeMax, T));
 }
 
 void AActionCharacter::UpdateCameraIgnore()
