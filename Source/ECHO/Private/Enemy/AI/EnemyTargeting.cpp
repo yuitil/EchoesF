@@ -44,6 +44,13 @@ void UEnemyTargeting::ApplyTaunt(AActor* _taunter, float _duration)
 	//最後に受けた挑発の相手と期限を記録する。
 	m_taunter = _taunter;
 	m_tauntEnd = GetWorld()->GetTimeSeconds() + _duration;
+	if (enemy->IsA<AMinionEnemyCharacter>())
+	{
+		//新しい挑発より前の被弾は、今回の反撃に使わない。
+		m_retaliation.Reset();
+		m_retaliateUntil = 0.;
+		return;
+	}
 	if (GetRetaliationTarget()) { m_retaliateUntil = FMath::Max(m_retaliateUntil, m_tauntEnd); }
 }
 
@@ -78,7 +85,8 @@ bool UEnemyTargeting::IsInRetaliationRange(const AActor& _player) const
 {
 	const auto* enemy = Cast<AEnemyCharacterBase>(GetOwner());
 	if (!enemy) { return false; }
-	const float reach = enemy->GetMeleeDistance() + m_retaliateMargin;
+	const float melee = enemy->GetMeleeDistance();
+	const float reach = enemy->IsA<AMinionEnemyCharacter>() ? melee * m_tauntRetaliateScale : melee + m_retaliateMargin;
 	return enemy->GetSquaredDistanceTo(&_player) <= FMath::Square(reach);
 }
 
@@ -95,7 +103,17 @@ void UEnemyTargeting::ClearTaunt()
 bool UEnemyTargeting::RetaliateAfterHit(AActor* _attacker)
 {
 	if (!IsValid(_attacker) || _attacker != UGameplayStatics::GetPlayerPawn(this, 0)) { return false; }
-	if (!GetLiveTaunter() && !GetRetaliationTarget()) { return false; }
+	auto* taunter = GetLiveTaunter();
+	if (!taunter && !GetRetaliationTarget()) { return false; }
+
+	//雑魚は挑発を残す。プレイヤーが離れたら同じタンクに戻れる。
+	if (taunter && GetOwner()->IsA<AMinionEnemyCharacter>())
+	{
+		if (!IsInRetaliationRange(*_attacker)) { return false; }
+		m_retaliation = _attacker;
+		m_retaliateUntil = m_tauntEnd;
+		return true;
+	}
 	ClearTaunt();
 	m_retaliation = _attacker;
 	m_retaliateUntil = GetWorld()->GetTimeSeconds() + m_retaliateTime;

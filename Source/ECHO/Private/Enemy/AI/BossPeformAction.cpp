@@ -20,6 +20,7 @@
 #include "Components/SkeletalMeshComponent.h"
 
 #include "Enemy/Minion/MinionFormation.h"
+#include "Enemy/Minion/MinionCombatDirector.h"
 #include "Enemy/Minion/MinionEnemyCharacter.h"
 #include "Enemy/Boss/BossEnemyCharacter.h"
 #include "Enemy/Boss/BossShadowSummon.h"
@@ -180,6 +181,13 @@ bool UBossPeformAction::StartAttack(UBehaviorTreeComponent& _ownerComp)
 	//処理の対象となる敵。
 	auto* enemy = ai ? Cast<AEnemyCharacterBase>(ai->GetPawn()) : nullptr;
 	if (!enemy || !IsValid(enemy->m_combatTarget)) { return false; }
+
+	//順番を取った後に仲間が移動した場合も、同じ場所から斬り込まない。
+	if (const auto* formation = enemy->FindComponentByClass<UMinionFormation>())
+	{
+		const auto* director = enemy->GetWorld()->GetSubsystem<UMinionCombatDirector>();
+		if (director && !director->HasAttackRoom(*formation, *enemy->m_combatTarget)) { return false; }
+	}
 
 	//固定砲台以外は、剣が届く間合いに入ってから攻撃する。
 	if (!enemy->m_stationary)

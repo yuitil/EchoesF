@@ -38,6 +38,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target", meta = (ClampMin = "0"))
 	float m_retaliateMargin = 35.f;
 
+	//挑発中に雑魚敵が反撃する距離。近接の間合いに掛ける。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target", meta = (ClampMin = "1"))
+	float m_tauntRetaliateScale = 2.f;
+
 	//戦闘開始後、壁の向こうのプレイヤーも追う。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Target")
 	bool m_trackPlayer = false;

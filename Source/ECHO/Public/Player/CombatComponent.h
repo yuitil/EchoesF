@@ -345,6 +345,9 @@ private:
 	//多段ヒット防止、当たった敵を記録するリスト
 	TArray<AActor*> HitActorsThisAttack;
 
+	//地上コンボが敵ごとに何段続けて当たったかを覚える。
+	TMap<TWeakObjectPtr<AActor>, int32> m_minionComboHits;
+
 	//指定されたコンボ段数のアニメーション再生とデータ初期化を行う関数
 	void ExecuteComboStep(int32 StepIndex);
 	//コンボ入力が間に合わずにタイマーが満了した際のリセット関数

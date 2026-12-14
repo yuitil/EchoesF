@@ -14,6 +14,9 @@
 
 #include "LevelSequenceSubSystem/LevelSequenceSubSystem.h"
 #include "LevelSequenceActor.h"
+#include "LevelSequence.h"
+#include "MovieScene.h"
+#include "MovieScenePossessable.h"
 
 
 void UBossBattleEvent::Enter(const FEventData& _data)
@@ -291,10 +294,25 @@ void UBossBattleEvent::PlayBossIntroSequence()
 	);
 
 	// ボス登場シーケンスを再生
-	if (m_introBinding.IsValid())
+	//編集時に見えるボスを、Playではイベントで生成したボスに入れ替える。
+	const auto* sequence = m_EventData.m_EventIntroSequence->GetSequence();
+	auto* scene = sequence ? sequence->GetMovieScene() : nullptr;
+	auto bossBinding = m_introBinding;
+	if (scene)
+	{
+		const auto* binding = scene->FindPossessable([](const FMovieScenePossessable& _binding)
+		{
+			return _binding.GetName() == TEXT("Boss (Intro)");
+		});
+		if (binding)
+		{
+			bossBinding = UE::MovieScene::FFixedObjectBindingID(binding->GetGuid(), MovieSceneSequenceID::Root);
+		}
+	}
+	if (bossBinding.IsValid())
 	{
 		const TArray<AActor*> actors = { m_SpawnedBoss.Get() };
-		m_EventData.m_EventIntroSequence->SetBinding(m_introBinding, actors);
+		m_EventData.m_EventIntroSequence->SetBinding(bossBinding, actors, false);
 	}
 	if (!SequenceSystem->PlaySequence(
 		m_EventData.m_EventIntroSequence, false))
@@ -318,8 +336,8 @@ void UBossBattleEvent::OnBossIntroSequenceFinished()
 	//演出終了とスキップのどちらでも、ボスの戦闘を再開する。
 	if (auto* boss = Cast<ABossEnemyCharacter>(m_SpawnedBoss))
 	{
-		if (m_introBinding.IsValid() && IsValid(m_EventData.m_EventIntroSequence)) { boss->m_approach->FinishDraw(); }
 		boss->EndIntro();
+		if (IsValid(m_EventData.m_EventIntroSequence)) { boss->m_approach->FinishDraw(); }
 	}
 
 	UWorld* World = GetWorld();

@@ -112,6 +112,7 @@ void ABossEnemyCharacter::BeginIntro()
 {
 	if (!IsCombatActive()) { return; }
 	m_intro = true;
+	SetIntroSwordVisible(false);
 	CancelAction();
 	m_spacing->Stop();
 	SetState(EEnemyState::Suspended);
@@ -138,10 +139,23 @@ void ABossEnemyCharacter::BeginIntro()
 	}
 }
 
+//登場中だけ、シーケンサーから右手の刀を表示する。
+void ABossEnemyCharacter::SetIntroSwordVisible(bool _visible)
+{
+	IntroSwordVisible = _visible;
+	if (HasActorBegunPlay() && !m_intro) { return; }
+	for (auto* part : GetComponentsByTag(UPrimitiveComponent::StaticClass(), m_approach->m_swordTag))
+	{
+		if (auto* mesh = Cast<UPrimitiveComponent>(part)) { mesh->SetVisibility(_visible, true); }
+	}
+}
+
 //演出が終わったら、歩行と戦闘の判断を戻す。
 void ABossEnemyCharacter::EndIntro()
 {
 	if (!m_intro) { return; }
+
+	EndIntroBlade();
 	m_intro = false;
 	EndIntroShade();
 	if (m_state != EEnemyState::Suspended) { return; }

@@ -257,6 +257,7 @@ void UCombatComponent::ExecuteComboStep(int32 StepIndex)
 
 	//ステートの更新
 	m_bCounterActive = false;   //通常の段に移ったら反撃は終わり
+	if (StepIndex == 0) { m_minionComboHits.Reset(); }
 	m_iCurrentComboIndex = StepIndex;
 	m_AttackStartTime = GetWorld()->GetTimeSeconds();
 	m_bIsAttacking = true;
@@ -395,7 +396,21 @@ void UCombatComponent::CheckHit()
 		AMinionEnemyCharacter* Minion = Cast<AMinionEnemyCharacter>(HitActor);
 		if (Minion)
 		{
-			if (Damage > 0.f) Minion->ReceiveComboPush(*OwnerCharacter, Step.LaunchForce);
+			if (Damage > 0.f)
+			{
+				constexpr int32 thirdHit = 3;
+				const bool groundCombo = !m_bAirAttack && !m_bCounterActive;
+				if (groundCombo && m_iCurrentComboIndex < thirdHit)
+				{
+					int32& hits = m_minionComboHits.FindOrAdd(TWeakObjectPtr<AActor>(HitActor));
+					if (hits == m_iCurrentComboIndex) { ++hits; }
+					Minion->ReceiveComboPush(*OwnerCharacter, 0.f, hits == thirdHit);
+				}
+				else if (!groundCombo)
+				{
+					Minion->ReceiveComboPush(*OwnerCharacter, Step.LaunchForce);
+				}
+			}
 		}
 		else if (Step.LaunchForce > 0.f)
 		{

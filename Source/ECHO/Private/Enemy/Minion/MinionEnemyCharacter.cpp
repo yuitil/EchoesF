@@ -443,9 +443,10 @@ void AMinionEnemyCharacter::HandleHealthDepleted()
 }
 
 //軽い斬撃は地上のまま押し、打ち上げ技は高さを保って横の距離だけ変える。
-void AMinionEnemyCharacter::ReceiveComboPush(const AActor& _attacker, float _launchForce)
+void AMinionEnemyCharacter::ReceiveComboPush(const AActor& _attacker, float _launchForce, bool _finishedCombo)
 {
 	if (!IsCombatActive()) { return; }
+	if (IsComboFinishing() && !_finishedCombo && _launchForce <= 0.f) { return; }
 	const FVector direction = (GetActorLocation() - _attacker.GetActorLocation()).GetSafeNormal2D();
 	if (direction.IsNearlyZero()) { return; }
 	if (_launchForce > 0.f && !GetCharacterMovement()->IsFlying())
@@ -461,7 +462,16 @@ void AMinionEnemyCharacter::ReceiveComboPush(const AActor& _attacker, float _lau
 	//ひるみ中も足元を保ち、当たった方向へ押す。
 	if (m_comboPushSpeed <= 0.f) { return; }
 	m_comboPushDirection = direction;
-	m_comboPushLeft = MinionEnemyCharacterTuning::pushTime;
+	m_comboFinishing = _finishedCombo;
+	m_comboPushDuration = _finishedCombo ? m_comboFinishTime : MinionEnemyCharacterTuning::pushTime;
+	m_comboPushLeft = m_comboPushDuration;
+
+	//押し戻されている間は、AIが逆向きに走り出さないようにする。
+	if (!_finishedCombo) { return; }
+	CancelAction();
+	if (auto* ai = Cast<AAIController>(GetController())) { ai->StopMovement(); }
+	GetCharacterMovement()->StopMovementImmediately();
+	m_readyTime = FMath::Max(m_readyTime, GetWorld()->GetTimeSeconds() + m_comboFinishTime);
 }
 
 //最初は強く押し、壁まで届いた場合はその場で止める。
@@ -469,10 +479,11 @@ void AMinionEnemyCharacter::UpdateComboPush(float _delta)
 {
 	if (m_comboPushLeft <= 0.f || !HasAuthority() || !IsCombatActive()) { return; }
 	const float elapsed = FMath::Min(m_comboPushLeft, _delta);
-	const float speed = (m_comboPushLeft - elapsed * .5f) / MinionEnemyCharacterTuning::pushTime;
+	const float speed = (m_comboPushLeft - elapsed * .5f) / m_comboPushDuration;
 	m_comboPushLeft -= elapsed;
 
-	const FVector offset = m_comboPushDirection * (m_comboPushSpeed * speed * elapsed);
+	const float scale = m_comboFinishing ? m_comboFinishScale : 1.f;
+	const FVector offset = m_comboPushDirection * (m_comboPushSpeed * scale * speed * elapsed);
 	FHitResult hit;
 	GetCharacterMovement()->SafeMoveUpdatedComponent(offset, GetActorQuat(), true, hit);
 	if (hit.IsValidBlockingHit()) { m_comboPushLeft = 0.f; }

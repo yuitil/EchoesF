@@ -8,6 +8,7 @@
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 
 //隊列にいる盾役に、攻撃が届く線を調べてもらう。
 bool UMinionCombatDirector::TryCover(AActor* _attacker, const AEnemyCharacterBase& _ally, bool _heavy)
@@ -107,11 +108,14 @@ bool UMinionCombatDirector::HasAttackRoom(const UMinionFormation& _member, const
 		const auto* other = item.Get();
 		if (!other || other == &_member) { continue; }
 		const auto* ally = other->Enemy();
-		if (!ally || !ally->IsCombatActive() || ally->m_stationary) { continue; }
-		if (!other->m_hasTurn && !ally->IsActing()) { continue; }
+		if (!ally || !ally->IsCombatActive()) { continue; }
 		if (FMath::Abs(ally->GetActorLocation().Z - enemy->GetActorLocation().Z) >= MinionCombatDirectorTuning::sameFloor) { continue; }
 
 		//近くで攻撃中の味方は現在位置で、接近中なら予定の間合いで調べる。
+		const float body = enemy->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const float allyBody = ally->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		if (FVector::DistSquared2D(point, ally->GetActorLocation()) < FMath::Square(body + allyBody)) { return false; }
+		if (!other->m_hasTurn && !ally->IsActing()) { continue; }
 		const auto* target = ally->m_combatTarget.Get();
 		const bool approaching = IsValid(target) && !ally->IsActing();
 		const FVector allyPoint = approaching ? AttackPoint(*ally, *target) : ally->GetActorLocation();

@@ -39,7 +39,19 @@ public:
 	float m_comboLaunchScale = 1.f;
 
 	//コンボが命中した時だけ、体格に合った距離を押し戻す。
-	void ReceiveComboPush(const AActor& _attacker, float _launchForce);
+	void ReceiveComboPush(const AActor& _attacker, float _launchForce, bool _finishedCombo = false);
+
+	//三段目で大きく押されている間は陣形移動を待つ。
+	UFUNCTION(BlueprintPure, Category = "Enemy|Hit")
+	bool IsComboFinishing() const { return m_comboFinishing && m_comboPushLeft > 0.f; }
+
+	//三段とも当たった時に使う押し戻しの速さの倍率。
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Hit", meta = (ClampMin = "1"))
+	float m_comboFinishScale = 4.f;
+
+	//三段とも当たった時に押し戻される時間。
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Hit", meta = (ClampMin = "0.1", Units = "s"))
+	float m_comboFinishTime = .48f;
 
 	//登場時に再生するモンタージュ。素材はBPで指定する。
 	UPROPERTY(EditDefaultsOnly, Category = "Enemy|Animation")
@@ -285,6 +297,12 @@ private:
 
 	//押し戻しが終わるまでの時間。
 	float m_comboPushLeft = 0.f;
+
+	//三段目の押し戻しか。
+	bool m_comboFinishing = false;
+
+	//今回の押し戻しにかける時間。
+	float m_comboPushDuration = 0.f;
 
 
 	//正面にいて攻撃を続けている相手を調べる。

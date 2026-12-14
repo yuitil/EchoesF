@@ -14,7 +14,7 @@ namespace
 //武器を除き、鎧を登場用のマテリアルに置き換える。
 void ABossEnemyCharacter::BeginIntroShade()
 {
-	if (!m_intro || !m_introShade || m_introShadeTime <= 0.f) { return; }
+	if ((HasActorBegunPlay() && !m_intro) || !m_introShade) { return; }
 	if (GetNetMode() == NM_DedicatedServer) { return; }
 	EndIntroShade();
 	m_introShadeInstance = UMaterialInstanceDynamic::Create(m_introShade, this);
@@ -32,18 +32,55 @@ void ABossEnemyCharacter::BeginIntroShade()
 	{
 		if (!mesh->GetSkeletalMeshAsset()) { continue; }
 
-		//登場用の光を見せる間は、通常の光を預かる。
-		m_introMaterials.Add({mesh, mesh->GetOverlayMaterial(), INDEX_NONE});
-		mesh->SetOverlayMaterial(nullptr);
+		//鎧と重ね描きに、同じ足元と高さを渡す。
+		auto* overlay = mesh->GetOverlayMaterial();
+		float reveal = 0.f;
+		if (overlay && overlay->GetScalarParameterValue(FMaterialParameterInfo(TEXT("SpawnReveal")), reveal))
+		{
+			auto* fade = UMaterialInstanceDynamic::Create(overlay, this);
+			if (fade)
+			{
+				m_introMaterials.Add({mesh, overlay, fade, INDEX_NONE});
+				fade->SetScalarParameterValue(TEXT("BodyFloor"), floor);
+				fade->SetScalarParameterValue(TEXT("BodyHeight"), halfHeight * 2.f);
+				mesh->SetOverlayMaterial(fade);
+			}
+		}
 		for (int32 slot = 0; slot < mesh->GetNumMaterials(); ++slot)
 		{
-			m_introMaterials.Add({mesh, mesh->GetMaterial(slot), slot});
+			auto* original = mesh->GetMaterial(slot);
+			m_introMaterials.Add({mesh, original, nullptr, slot});
 			mesh->SetMaterial(slot, m_introShadeInstance);
 		}
 	}
+	ApplyIntroReveal(0.f);
 	//煙が動き出すカットシーンと同じ時刻を使う。
-	m_introFormStart = GetWorld()->GetTimeSeconds();
-	GetWorldTimerManager().SetTimer(m_introShadeTimer, this, &ABossEnemyCharacter::UpdateIntroShade, formStep, true);
+	if (m_intro && m_introShadeTime > 0.f)
+	{
+		m_introFormStart = GetWorld()->GetTimeSeconds();
+		GetWorldTimerManager().SetTimer(m_introShadeTimer, this, &ABossEnemyCharacter::UpdateIntroShade, formStep, true);
+	}
+}
+
+//シーケンサーの値を使う時は、時計による更新を止める。
+void ABossEnemyCharacter::SetIntroArmorReveal(float _progress)
+{
+	IntroArmorReveal = FMath::Clamp(_progress, 0.f, 1.f);
+	if (HasActorBegunPlay() && !m_intro) { return; }
+	if (!m_introShadeInstance && IntroArmorReveal < 1.f) { BeginIntroShade(); }
+	if (GetWorld()) { GetWorldTimerManager().ClearTimer(m_introShadeTimer); }
+	ApplyIntroReveal(IntroArmorReveal);
+	if (IntroArmorReveal >= 1.f) { EndIntroShade(); }
+}
+
+//鎧ごとの材質を保って、同じ割合で表示する。
+void ABossEnemyCharacter::ApplyIntroReveal(float _progress)
+{
+	if (m_introShadeInstance) { m_introShadeInstance->SetScalarParameterValue(TEXT("FormProgress"), _progress); }
+	for (const auto& saved : m_introMaterials)
+	{
+		if (saved.m_reveal) { saved.m_reveal->SetScalarParameterValue(TEXT("SpawnReveal"), _progress); }
+	}
 }
 
 //最初のフレームから数え、煙が消える所で鎧を完成させる。
@@ -53,7 +90,7 @@ void ABossEnemyCharacter::UpdateIntroShade()
 	const double now = GetWorld()->GetTimeSeconds();
 
 	const float progress = FMath::Clamp(static_cast<float>((now - m_introFormStart) / m_introShadeTime), 0.f, 1.f);
-	m_introShadeInstance->SetScalarParameterValue(TEXT("FormProgress"), progress);
+	ApplyIntroReveal(progress);
 	if (progress >= 1.f) { EndIntroShade(); }
 }
 
@@ -68,7 +105,7 @@ void ABossEnemyCharacter::EndIntroShade()
 		if (!mesh) { continue; }
 		if (saved.m_slot == INDEX_NONE)
 		{
-			if (!mesh->GetOverlayMaterial()) { mesh->SetOverlayMaterial(saved.m_original); }
+			if (mesh->GetOverlayMaterial() == saved.m_reveal) { mesh->SetOverlayMaterial(saved.m_original); }
 		}
 		else if (mesh->GetMaterial(saved.m_slot) == m_introShadeInstance)
 		{
