@@ -23,9 +23,9 @@ class UHitReactionComponent;
 
 //エネルギーが変わったとき（現在値, 最大値）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEnergyChanged, float, float);
-//UI用（現在HP, 最大HP）
+//HPUI用（現在HP, 最大HP）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnHPChanged, float, float);
-//UI用（残り回数, 最大回数）
+//回復UI用（残り回数, 最大回数）
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnHealCountChanged, int32, int32);
 
 UCLASS()
