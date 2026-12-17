@@ -421,6 +421,7 @@ bool UBossShadowSummon::SpawnEscapeShadow(ABossEnemyCharacter& _boss, AActor& _t
 		const auto collision = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
 		auto* shade = GetWorld()->SpawnActorDeferred<ABossShadow>(m_shadowClass, pose, &_boss, nullptr, collision);
 		if (!shade) { continue; }
+		shade->m_summoner = &_boss;
 		shade->Setup(&_target, FMath::Max(m_lifeMin, 1.f));
 		UGameplayStatics::FinishSpawningActor(shade, pose);
 		if (!IsValid(shade)) { continue; }

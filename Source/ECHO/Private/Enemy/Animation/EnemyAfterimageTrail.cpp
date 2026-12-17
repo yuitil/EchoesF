@@ -63,11 +63,15 @@ void UEnemyAfterimageTrail::TickComponent(float _delta, ELevelTick _type, FActor
 	const auto* settings = m_imageClass.GetDefaultObject();
 	if (m_left <= settings->m_life * rate) { return; }
 
+	//フレームの端数だけを残し、停止中の待ち時間はため込まない。
+	const float interval = FMath::Max(.03f, m_interval);
 	m_wait += _delta;
-	if (m_wait < FMath::Max(.03f, m_interval) || (!m_allowStill && FVector::DistSquared(m_lastPos, enemy->GetActorLocation()) < FMath::Square(FMath::Max(1.f, m_distance))))
-	{
-		return;
-	}
+	if (m_wait < interval) { return; }
+	m_wait = FMath::Fmod(m_wait, interval);
+
+	//同じ位置に残像が重ならないようにする。
+	const float distance = FVector::DistSquared(m_lastPos, enemy->GetActorLocation());
+	if (!m_allowStill && distance < FMath::Square(FMath::Max(1.f, m_distance))) { return; }
 
 	//見た目用の部品が指定されていれば、そちらの姿を写す。
 	USkeletalMeshComponent* mesh = enemy->GetMesh();
@@ -97,5 +101,4 @@ void UEnemyAfterimageTrail::TickComponent(float _delta, ELevelTick _type, FActor
 		m_images.Add(image);
 	}
 	m_lastPos = enemy->GetActorLocation();
-	m_wait = 0.f;
 }

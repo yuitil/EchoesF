@@ -19,6 +19,9 @@ public:
     //影の周りに煙を出す部品を用意する。
     ABossShadow();
 
+    //AIが操作を始めた後も、弾を通す相手を区別する。
+    TWeakObjectPtr<ABossEnemyCharacter> m_summoner;
+
     //生成直後に相手と活動時間を決める。
     void Setup(AActor* _target, float _life);
 

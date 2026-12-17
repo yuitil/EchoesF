@@ -1,4 +1,6 @@
 #include "Enemy/Boss/BossShadow.h"
+#include "Enemy/Combat/EnemyBomb.h"
+#include "Components/SphereComponent.h"
 #include "Enemy/Audio/EnemyAudio.h"
 #include "Enemy/Core/EnemyData.h"
 #include "Animation/AnimMontage.h"
@@ -86,6 +88,15 @@ void ABossShadow::PostInitializeComponents()
 void ABossShadow::BeginPlay()
 {
 	Super::BeginPlay();
+
+	//発射後に呼ばれた影も、飛行中の味方の弾を通す。
+	for (TActorIterator<AEnemyBomb> shot(GetWorld()); shot; ++shot)
+	{
+		if (!m_summoner.IsValid() || !shot->m_directShot) { continue; }
+		auto* source = shot->GetOwner();
+		if (auto* shadow = Cast<ABossShadow>(source)) { source = shadow->m_summoner.Get(); }
+		if (source == m_summoner.Get()) { shot->m_collision->IgnoreActorWhenMoving(this, true); }
+	}
 	if (m_audio) { m_audio->Play(EEnemySound::Spawn, GetActorLocation()); }
 
 	//開始時の登録でTickが戻っても、本体用の抜刀と召喚を動かさない。

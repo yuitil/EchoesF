@@ -242,6 +242,8 @@ void UBossShadowSummon::TickComponent(float _delta, ELevelTick _type, FActorComp
 		return;
 	}
 
+	//火球が味方の影を通過できるように本体を覚える。
+	shadow->m_summoner = boss;
 	shadow->Setup(target, FMath::FRandRange(FMath::Max(1.f, m_lifeMin), FMath::Max(m_lifeMin, m_lifeMax)));
 	if (join) { shadow->StartJoin(m_joinAction, m_joinDelay, m_range); }
 	UGameplayStatics::FinishSpawningActor(shadow, pose);
